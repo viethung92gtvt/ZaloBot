@@ -42,6 +42,8 @@ mang thêm dây mạng          ← 10. Ghi chú (các dòng sau cũng vào ghi 
 
 Cách ghi có tiêu đề (`Tên: …`, `Khách: …`) vẫn dùng được.
 
+Thông tin nào bot chưa hiểu (sai tên nhân viên, giờ hẹn, báo giá…), bot hỏi lại đúng dòng đó và giữ nguyên các dòng đúng. Trong nhóm Zalo, phần "@Tên bot" ở đầu tin được tự bỏ qua (đặt `BOT_DISPLAY_NAME` nếu đổi tên bot).
+
 - Bắt buộc: Tên, Khách, Địa chỉ (bỏ trống Địa chỉ thì lấy địa chỉ của khách có sẵn).
 - Khách tìm theo SĐT; SĐT chưa có thì bot tạo khách mới.
 - Nhân viên ghi bằng tên, tên đăng nhập hoặc mã NV; trùng tên bot sẽ hỏi lại.

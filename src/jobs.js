@@ -49,7 +49,7 @@ const LABEL_OF = new Map(Object.entries(LABELS).flatMap(([k, arr]) => arr.map((a
 // Tách "Nhãn: giá trị" theo từng dòng.
 const isSkip = (v) => /^[-–—.]$|^(bo qua|khong|ko|k|trong)$/.test(fold(v));
 
-export function splitFields(text) {
+export function splitFields(text, { positional = false } = {}) {
   const lines = String(text || '').split(/\r?\n/).map((x) => x.trim());
   if (lines.length && /^\/?\s*t[aạ]o\s*job/i.test(lines[0])) lines[0] = lines[0].replace(/^\/?\s*t[aạ]o\s*job/i, '').trim();
   const body = lines.filter((x, i) => x || i > 0).filter(Boolean);
@@ -57,7 +57,7 @@ export function splitFields(text) {
     const m = line.replace(/^[-•*+]\s*/, '').match(/^([^:：]{1,25})[:：]/);
     return m && LABEL_OF.has(fold(m[1]).replace(/\s+/g, ' '));
   });
-  if (!labeled) {
+  if (positional || !labeled) {
     // Theo thứ tự FIELD_ORDER, dòng thừa đưa vào ghi chú
     const out = {};
     body.forEach((v, i) => {
@@ -141,11 +141,11 @@ function findEmployees(state, q) {
   return emps.filter((e) => fold(e.name).split(/\s+/).includes(f) || fold(e.name).endsWith(' ' + f) || fold(e.name).includes(f));
 }
 
-function pickOne(state, q, label, errors) {
+function pickOne(state, q, label, err, field) {
   const list = findEmployees(state, q);
   if (list.length === 1) return list[0];
-  if (!list.length) errors.push(`Không tìm thấy nhân viên "${q}" (${label}).`);
-  else errors.push(`"${q}" khớp nhiều người (${label}): ${list.slice(0, 6).map((e) => `${e.id} ${e.name}`).join(', ')}. Hãy ghi mã NV.`);
+  if (!list.length) err(field, `Không tìm thấy nhân viên "${q}" (${label}).`);
+  else err(field, `"${q}" khớp nhiều người (${label}): ${list.slice(0, 6).map((e) => `${e.id} ${e.name}`).join(', ')}. Hãy ghi mã NV.`);
   return null;
 }
 
@@ -153,17 +153,19 @@ function pickOne(state, q, label, errors) {
  * Đọc tin nhắn → bản nháp job. Trả về { draft, errors }.
  * draft.customer: { id } (khách có sẵn) hoặc { create: {name, phone, address} } (khách mới).
  */
-export function parseJob(text, state, me, now = new Date()) {
-  const f = splitFields(text);
+export function parseJob(text, state, me, now = new Date(), { positional = false } = {}) {
+  const f = splitFields(text, { positional });
   const errors = [];
+  const fieldErrors = {};
+  const err = (field, msg) => { errors.push(msg); if (!fieldErrors[field]) fieldErrors[field] = msg; };
   const draft = { name: (f.name || '').trim(), address: (f.address || '').trim() };
-  if (!draft.name) errors.push('Thiếu Tên công việc.');
+  if (!draft.name) err('name', 'Thiếu Tên công việc.');
 
   // Khách hàng: tìm theo SĐT, không có thì tạo mới
   const custText = (f.customer || '').trim();
   const phone = (custText.match(/(?:\+?84|0)[\d .\-]{8,13}\d/) || [])[0]?.replace(/\D/g, '').replace(/^84/, '0') || '';
   const custName = custText.replace(/(?:\+?84|0)[\d .\-]{8,13}\d/, '').replace(/^[\s,\-–:]+|[\s,\-–]+$/g, '').trim();
-  if (!custText) errors.push('Thiếu Khách hàng (SĐT và tên).');
+  if (!custText) err('customer', 'Thiếu Khách hàng (SĐT và tên).');
   else if (phone) {
     const found = (state.customers || []).filter((c) => String(c.phone || '').replace(/\D/g, '') === phone);
     if (found.length) draft.customer = { id: found[0].id, label: `${found[0].id} ${found[0].name || ''} · ${found[0].phone}` };
@@ -171,7 +173,7 @@ export function parseJob(text, state, me, now = new Date()) {
   } else {
     const found = (state.customers || []).filter((c) => fold(c.name) === fold(custName));
     if (found.length === 1) draft.customer = { id: found[0].id, label: `${found[0].id} ${found[0].name} · ${found[0].phone || ''}` };
-    else errors.push(found.length > 1
+    else err('customer', found.length > 1
       ? `Có ${found.length} khách tên "${custName}". Hãy ghi kèm SĐT.`
       : `Không tìm thấy khách "${custName}". Hãy ghi SĐT để tạo khách mới.`);
   }
@@ -179,32 +181,32 @@ export function parseJob(text, state, me, now = new Date()) {
     const c = (state.customers || []).find((x) => x.id === draft.customer.id);
     if (c?.address) draft.address = c.address;
   }
-  if (!draft.address) errors.push('Thiếu Địa chỉ thi công.');
+  if (!draft.address) err('address', 'Thiếu Địa chỉ thi công.');
 
   draft.type = JOB_TYPES[0];
   if (f.type) {
     const t = JOB_TYPES.find((x) => fold(x).includes(fold(f.type)) || fold(f.type).includes(fold(x)));
-    if (t) draft.type = t; else errors.push(`Loại việc "${f.type}" không hợp lệ. Chọn: ${JOB_TYPES.join(', ')}.`);
+    if (t) draft.type = t; else err('type', `Loại việc "${f.type}" không hợp lệ. Chọn: ${JOB_TYPES.join(', ')}.`);
   }
   draft.priority = 'Trung bình';
   if (f.priority) {
     const p = PRIORITIES.find((x) => fold(x) === fold(f.priority) || fold(f.priority).includes(fold(x)));
-    if (p) draft.priority = p; else errors.push(`Ưu tiên "${f.priority}" không hợp lệ. Chọn: ${PRIORITIES.join(', ')}.`);
+    if (p) draft.priority = p; else err('priority', `Ưu tiên "${f.priority}" không hợp lệ. Chọn: ${PRIORITIES.join(', ')}.`);
   }
   draft.due = '';
   if (f.due) {
     const d = parseDue(f.due, now);
-    if (d) draft.due = d; else errors.push(`Không hiểu giờ hẹn "${f.due}". Ví dụ: 10/12 9h, mai 14h30.`);
+    if (d) draft.due = d; else err('due', `Không hiểu giờ hẹn "${f.due}". Ví dụ: 10/12 9h, mai 14h30.`);
   }
   draft.assignee = '';
   if (f.assignee) {
-    const e = pickOne(state, f.assignee.trim(), 'trưởng nhóm', errors);
+    const e = pickOne(state, f.assignee.trim(), 'trưởng nhóm', err, 'assignee');
     if (e) { draft.assignee = e.id; draft.assigneeName = e.name; }
   }
   draft.team = [];
   if (f.team) {
     for (const q of f.team.split(/[,;\n]| và /).map((x) => x.trim()).filter(Boolean)) {
-      const e = pickOne(state, q, 'hỗ trợ', errors);
+      const e = pickOne(state, q, 'hỗ trợ', err, 'team');
       if (e && e.id !== draft.assignee && !draft.team.includes(e.id)) draft.team.push(e.id);
     }
   }
@@ -212,13 +214,13 @@ export function parseJob(text, state, me, now = new Date()) {
   if (f.quote) {
     const n = parseMoney(f.quote);
     if (Number.isFinite(n) && n >= 0) { draft.quote = n; draft.quotePending = false; }
-    else errors.push(`Không hiểu báo giá "${f.quote}". Ví dụ: 1.500.000 hoặc 1.5tr.`);
+    else err('quote', `Không hiểu báo giá "${f.quote}". Ví dụ: 1.500.000 hoặc 1.5tr.`);
   }
   const managerRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']);
   draft.jobManager = managerRoles.has(me.role) ? me.id : '';
   draft.note = [(f.note || '').trim(), `(Tạo qua Zalo Bot bởi ${me.name})`].filter(Boolean).join('\n');
   draft.branch = state.branches?.[0]?.id || '';
-  return { draft, errors };
+  return { draft, errors, fieldErrors, fields: f };
 }
 
 export function previewJob(draft, state) {

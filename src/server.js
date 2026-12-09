@@ -23,9 +23,15 @@ function safeEqual(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-// Bỏ phần @nhắc tên bot ở đầu tin trong nhóm.
-export function cleanText(text) {
-  const t = String(text || '').trim();
+// Bỏ phần @nhắc tên bot (trong nhóm Zalo, mỗi tin gửi bot đều bắt đầu bằng "@Tên bot").
+const BOT_NAMES = [process.env.BOT_DISPLAY_NAME, 'Bot Notification LaptopHN'].filter(Boolean);
+export function cleanText(text, names = BOT_NAMES) {
+  let t = String(text || '');
+  for (const n of names) {
+    const esc = n.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    t = t.replace(new RegExp(`@${esc}[\\s,:]*`, 'gi'), '');
+  }
+  t = t.trim();
   const slash = t.indexOf('/');
   if (t.startsWith('@') && slash > 0) return t.slice(slash);
   return t;
@@ -35,9 +41,20 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
   jobRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']) }) {
   // Tạo job: /taojob → xem trước → OK để tạo. Bản nháp giữ 15 phút cho từng người.
   const pending = new Map();
-  function preview(key, text, ctx) {
-    const { draft, errors } = parseJob(text, ctx.state, ctx.me, ctx.now);
-    if (errors.length) { pending.delete(key); return `Chưa tạo được job:\n• ${errors.join('\n• ')}\n\nNhắn /taojob để làm lại.`; }
+  const N = FIELD_ORDER.length;
+  const ask = (i, extra = '') => `${extra}${i + 1}/${N}. ${FIELD_ORDER[i][1]}?${!FIELD_ORDER[i][2] ? ' (- để bỏ qua, XONG để tạo luôn)' : ''}`;
+  const textOf = (values) => ['/taojob', ...FIELD_ORDER.map((_, i) => values[i] ?? '-')].join('\n');
+
+  // Xem trước, hoặc chuyển sang hỏi lại đúng những thông tin bot chưa hiểu.
+  function preview(key, ctx, values) {
+    const { draft, errors, fieldErrors } = parseJob(textOf(values), ctx.state, ctx.me, ctx.now, { positional: true });
+    if (errors.length) {
+      const queue = FIELD_ORDER.map(([f], i) => (fieldErrors[f] ? i : -1)).filter((i) => i >= 0);
+      if (!queue.length) { pending.delete(key); return `Chưa tạo được job:\n• ${errors.join('\n• ')}`; }
+      queue.forEach((i) => { values[i] = undefined; });
+      pending.set(key, { values, queue, at: Date.now() });
+      return ask(queue[0], `Bot chưa hiểu một số thông tin:\n• ${queue.map((i) => fieldErrors[FIELD_ORDER[i][0]]).join('\n• ')}\n\nNhập lại `);
+    }
     pending.set(key, { draft, at: Date.now() });
     return previewJob(draft, ctx.state);
   }
@@ -50,26 +67,32 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
       const body = text.replace(/^\/?\s*t[aạ]o\s*job/i, '').trim();
       if (!body) {
         // Hỏi lần lượt từng thông tin
-        pending.set(key, { wizard: [], at: Date.now() });
-        return `Tạo job mới (nhắn HỦY để dừng, - để bỏ qua dòng không bắt buộc, XONG để kết thúc sớm sau bước 3).\n1/${FIELD_ORDER.length}. ${FIELD_ORDER[0][1]}?`;
+        pending.set(key, { values: [], queue: FIELD_ORDER.map((_, i) => i), seq: true, at: Date.now() });
+        return ask(0, 'Tạo job mới (nhắn HỦY để dừng).\n');
       }
-      return preview(key, text, ctx);
+      // Một tin nhiều dòng: đổi về danh sách giá trị theo thứ tự
+      const { fields } = parseJob(text, ctx.state, ctx.me, ctx.now);
+      const values = FIELD_ORDER.map(([f]) => fields[f]);
+      return preview(key, ctx, values);
     }
     const w = pending.get(key);
-    if (w?.wizard && Date.now() - w.at <= 15 * 60e3) {
+    if (w?.queue && Date.now() - w.at <= 15 * 60e3) {
       if (/^(huy|thoi|cancel)$/.test(t)) { pending.delete(key); return 'Đã hủy tạo job.'; }
-      const i = w.wizard.length;
-      const done = /^(xong|het|tao luon)$/.test(t);
-      if (done && i >= 3) return preview(key, ['/taojob', ...w.wizard].join('\n'), ctx);
-      if (done) return `Còn thiếu thông tin bắt buộc.\n${i + 1}/${FIELD_ORDER.length}. ${FIELD_ORDER[i][1]}?`;
-      if (FIELD_ORDER[i][2] && /^[-–—.]$/.test(text.trim())) return `Thông tin này bắt buộc.\n${i + 1}/${FIELD_ORDER.length}. ${FIELD_ORDER[i][1]}?`;
-      w.wizard.push(text.replace(/\n+/g, ' ').trim());
       w.at = Date.now();
-      if (w.wizard.length < FIELD_ORDER.length) {
-        const n = w.wizard.length;
-        return `${n + 1}/${FIELD_ORDER.length}. ${FIELD_ORDER[n][1]}?${n >= 3 ? ' (- để bỏ qua, XONG để tạo luôn)' : ''}`;
+      const i = w.queue[0];
+      const [field, label, required] = FIELD_ORDER[i];
+      if (/^(xong|het|tao luon)$/.test(t)) {
+        if (w.seq && w.values[0] && w.values[1] && w.values[2]) return preview(key, ctx, w.values);
+        return ask(i, 'Còn thiếu thông tin bắt buộc.\n');
       }
-      return preview(key, ['/taojob', ...w.wizard].join('\n'), ctx);
+      const value = field === 'note' ? text.trim() : text.replace(/\n+/g, ' ').trim();
+      if (!value || (required && /^[-–—.]$/.test(value))) return ask(i, `${label} là bắt buộc.\n`);
+      w.values[i] = value;
+      const { fieldErrors } = parseJob(textOf(w.values), ctx.state, ctx.me, ctx.now, { positional: true });
+      if (fieldErrors[field]) { w.values[i] = undefined; return ask(i, `Bot chưa hiểu: ${fieldErrors[field]}\nNhập lại `); }
+      w.queue.shift();
+      if (w.queue.length) return ask(w.queue[0]);
+      return preview(key, ctx, w.values);
     }
     const p = pending.get(key);
     if (!p || !p.draft || Date.now() - p.at > 15 * 60e3) { pending.delete(key); return null; }

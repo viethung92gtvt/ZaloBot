@@ -170,3 +170,40 @@ test('hỏi lần lượt từng thông tin', async () => {
   assert.equal(created[0].name, 'Lắp mạng LAN'); assert.equal(created[0].priority, 'Cao'); assert.equal(created[0].type, 'Sửa tại chỗ');
   await say('/taojob'); await say('huỷ'); assert.match(sent.at(-1), /Đã hủy/);
 });
+
+test('trong nhóm: bỏ @tên bot, hỏi lại khi chưa hiểu', async () => {
+  const sent = [];
+  const created = [];
+  const bot = { typing() {}, sendText: async (c, t) => sent.push(t) };
+  const lthn = { getState: async () => ({ state }), action: async (a, d) => { created.push(d); return { id: 'DV0103' }; } };
+  const { processUpdate } = createApp({ bot, lthn, secret: 'x'.repeat(10), users: parseUserMap('o:NV0002'), log: {}, now: () => NOW });
+  const say = (text) => processUpdate({ message: { from: { id: 'o' }, chat: { id: 'grp', chat_type: 'GROUP' }, text: '@Bot Notification LaptopHN ' + text } });
+  await say('/taojob');
+  await say('Lắp mạng'); await say('0912345678'); await say('9 Huế');
+  await say('-'); await say('-'); await say('-');
+  await say('Lê Đình Lâm');
+  assert.match(sent.at(-1), /Bot chưa hiểu: Không tìm thấy nhân viên "Lê Đình Lâm"[\s\S]*Nhập lại 7\/10\. Trưởng nhóm/);
+  await say('Đạt'); assert.match(sent.at(-1), /8\/10/);
+  await say('-');
+  await say('hai trăm'); assert.match(sent.at(-1), /Bot chưa hiểu: Không hiểu báo giá "hai trăm"[\s\S]*9\/10/);
+  await say('200000'); assert.match(sent.at(-1), /10\/10/);
+  await say('xong');
+  assert.match(sent.at(-1), /Xác nhận tạo job[\s\S]*Trưởng nhóm: Mai Thành Đạt[\s\S]*Báo giá: 200\.000đ/);
+  await say('OK');
+  assert.equal(created[0].assignee, 'NV0012'); assert.equal(created[0].quote, 200000);
+});
+
+test('một tin có lỗi: chỉ hỏi lại các dòng sai, giữ phần đúng', async () => {
+  const sent = [];
+  const created = [];
+  const bot = { typing() {}, sendText: async (c, t) => sent.push(t) };
+  const lthn = { getState: async () => ({ state }), action: async (a, d) => { created.push(d); return { id: 'DV0104' }; } };
+  const { processUpdate } = createApp({ bot, lthn, secret: 'x'.repeat(10), users: parseUserMap('o:NV0002'), log: {}, now: () => NOW });
+  const say = (text) => processUpdate({ message: { from: { id: 'o' }, chat: { id: 'o' }, text } });
+  await say('/taojob\nLắp camera\n0912345678\n9 Huế\nlắp đặt\ngấp lắm\nmai 9h\nAi Đó\n-\n1tr\nghi chú');
+  assert.match(sent.at(-1), /Bot chưa hiểu một số thông tin:\n• Ưu tiên "gấp lắm"[\s\S]*• Không tìm thấy nhân viên "Ai Đó"[\s\S]*Nhập lại 5\/10\. Ưu tiên/);
+  await say('cao'); assert.match(sent.at(-1), /^7\/10\. Trưởng nhóm/);
+  await say('Đạt'); assert.match(sent.at(-1), /Xác nhận tạo job[\s\S]*Loại: Lắp đặt · Ưu tiên: Cao[\s\S]*Báo giá: 1\.000\.000đ[\s\S]*Ghi chú: ghi chú/);
+  await say('ok');
+  assert.equal(created[0].due, '2026-12-10T09:00');
+});
