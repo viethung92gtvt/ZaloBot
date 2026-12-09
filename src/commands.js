@@ -16,6 +16,7 @@ export const HELP = [
   '/khach 0912345678 — tra khách theo SĐT hoặc tên',
   '/ton tên sản phẩm — tồn kho và giá',
   '/nhanvien — danh sách nhân viên, mã NV, SĐT (thêm tên để lọc)',
+  'capnhat SC0030 <nội dung> — cập nhật tình hình phiếu (bỏ nội dung để bot hỏi)',
   '/taojob — tạo công việc thi công mới (nhắn /taojob để xem mẫu)',
   '/lienket, /gan <mã> [NV], /bogan NV — quản lý liên kết Zalo (quản lý)',
   '/id — xem Zalo ID của bạn',

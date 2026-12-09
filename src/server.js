@@ -6,6 +6,7 @@ import { LthnClient } from './lthn.js';
 import { handle, todayVN, reminderFor, fold } from './commands.js';
 import { parseJob, previewJob, createJob, TEMPLATE, FIELD_ORDER } from './jobs.js';
 import { createLinking, renderPersist } from './linking.js';
+import { checkTarget, brief, noteFor, saveProgress, parseUpdate, isUpdateCmd } from './progress.js';
 
 // ZALO_USERS="zaloId1:NV0005,zaloId2:NV0012"
 export function parseUserMap(s) {
@@ -57,6 +58,33 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
     }
     pending.set(key, { draft, at: Date.now() });
     return previewJob(draft, ctx.state);
+  }
+
+  // Cập nhật tình hình: "capnhat SC0030 nội dung" lưu ngay; "capnhat SC0030" thì hỏi nội dung.
+  async function updateFlow(text, ctx, chatId) {
+    const key = `cn|${chatId}|${ctx.zaloId}`;
+    const t = fold(text);
+    if (isUpdateCmd(text)) {
+      const { code, text: body } = parseUpdate(text);
+      const hit = checkTarget(ctx.state, ctx.me, code);
+      if (hit.error) return hit.error;
+      if (!body) {
+        pending.set(key, { ...hit, at: Date.now() });
+        return `📝 ${brief(ctx.state, hit.record)}\nNhập nội dung cập nhật tình hình (HỦY để bỏ):`;
+      }
+      return save(hit, body, ctx);
+    }
+    const p = pending.get(key);
+    if (!p || Date.now() - p.at > 15 * 60e3) { pending.delete(key); return null; }
+    pending.delete(key);
+    if (/^(huy|thoi|cancel)$/.test(t)) return 'Đã hủy cập nhật.';
+    if (text.trim().startsWith('/')) return null; // gõ lệnh khác thì bỏ qua bước cập nhật
+    return save(p, text, ctx);
+  }
+  async function save({ collection, record }, body, ctx) {
+    await saveProgress(lthn, collection, record.id, noteFor(ctx.me, body));
+    log.info?.(`[cập nhật] ${ctx.me.id} → ${record.id}`);
+    return `✅ Đã cập nhật tình hình ${record.id}: ${body.trim().slice(0, 200)}`;
   }
 
   async function jobFlow(text, ctx, chatId) {
@@ -128,6 +156,7 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
       }
       if (reply === undefined) {
         reply = ctx.me && linking ? await linking.onAdmin(cleanText(msg.text), ctx.me, ctx.state) : null;
+        if (reply === null && ctx.me) reply = await updateFlow(cleanText(msg.text), ctx, chatId);
         if (reply === null && ctx.me) reply = await jobFlow(cleanText(msg.text), ctx, chatId);
         if (reply === null) reply = handle(cleanText(msg.text), ctx);
       }

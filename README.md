@@ -15,6 +15,7 @@ Máy chủ nhỏ (Node.js, không cần thư viện ngoài) nhận tin nhắn t�
 | `/ton ram 16gb` | Tồn kho và giá (không dấu cũng tìm được) |
 | `/nhac` | Xem ngay bản nhắc việc chưa hoàn thành |
 | `/nhanvien` | Danh sách nhân viên đang hoạt động: mã NV, tên, SĐT, vai trò, tên đăng nhập. `/nhanvien tuấn` để lọc, `/nhanvien tất cả` (quản lý) gồm cả người đã nghỉ |
+| `capnhat SC0030 <nội dung>` | Cập nhật tình hình phiếu sửa chữa / job trên LTHNShop (như nút "Cập nhật tình hình" trên web). Bỏ nội dung thì bot hỏi. Người phụ trách, người hỗ trợ và quản lý được cập nhật; phiếu đã đóng thì không |
 | `/taojob` | Tạo công việc thi công mới (xem mục bên dưới) |
 | `/id` | Hiện Zalo ID để quản lý cấp quyền |
 
@@ -89,7 +90,7 @@ Khi chạy trên máy cần đường hầm HTTPS (ngrok, Cloudflare Tunnel) r�
 
 - Token, secret và mật khẩu chỉ nằm trong biến môi trường, không ghi vào mã nguồn.
 - Mọi request Webhook phải có header `X-Bot-Api-Secret-Token` đúng, nếu không bị từ chối (401).
-- Bot chỉ ghi vào LTHNShop khi tạo job (sau khi người dùng nhắn OK), ngoài ra chỉ đọc.
+- Bot chỉ ghi vào LTHNShop khi tạo job (sau khi nhắn OK) và khi cập nhật tình hình (nội dung lưu kèm tên người cập nhật), ngoài ra chỉ đọc.
 
 ## Cấu trúc
 
