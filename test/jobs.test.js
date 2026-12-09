@@ -1,0 +1,124 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseJob, parseDue, parseMoney, splitFields, previewJob, createJob } from '../src/jobs.js';
+import { createApp, parseUserMap } from '../src/server.js';
+import { LthnClient } from '../src/lthn.js';
+
+const NOW = new Date('2026-12-09T03:00:00Z'); // 10:00 VN
+const state = {
+  branches: [{ id: 'CN1' }],
+  employees: [
+    { id: 'NV0002', name: 'Nguyễn Việt Hưng', role: 'Chủ tiệm', status: 'Đang hoạt động', email: 'hungnv@x.vn' },
+    { id: 'NV0012', name: 'Mai Thành Đạt', role: 'Kỹ thuật viên', status: 'Đang hoạt động', email: 'thanhdt@x.vn' },
+    { id: 'NV0013', name: 'Nguyễn Văn Tuấn', role: 'Kỹ thuật viên', status: 'Đang hoạt động' },
+    { id: 'NV0014', name: 'Trần Văn Tuấn', role: 'Kỹ thuật viên', status: 'Đang hoạt động' },
+    { id: 'NV0009', name: 'Nghỉ Việc', role: 'Kỹ thuật viên', status: 'Ngừng hoạt động' },
+  ],
+  customers: [{ id: 'KH0001', name: 'Anh Nam', phone: '0912345678', address: '5 Láng Hạ' }],
+  jobs: [], repairs: [],
+};
+const owner = state.employees[0];
+
+test('đọc thời gian hẹn', () => {
+  assert.equal(parseDue('10/12 9h', NOW), '2026-12-10T09:00');
+  assert.equal(parseDue('mai 14h30', NOW), '2026-12-10T14:30');
+  assert.equal(parseDue('hôm nay 3h chiều', NOW), '2026-12-09T15:00');
+  assert.equal(parseDue('5/1', NOW), '2027-01-05T08:00');
+  assert.equal(parseDue('1/2/2027 08:15', NOW), '2027-02-01T08:15');
+  assert.equal(parseDue('linh tinh', NOW), null);
+});
+
+test('đọc tiền', () => {
+  assert.equal(parseMoney('1.500.000'), 1500000);
+  assert.equal(parseMoney('1.5tr'), 1500000);
+  assert.equal(parseMoney('500k'), 500000);
+  assert.ok(Number.isNaN(parseMoney('abc')));
+});
+
+test('tách nhãn, dòng không nhãn đầu tiên là tên job', () => {
+  const f = splitFields('/taojob Lắp camera\nĐ/c: 12 Nguyễn Trãi\nSĐT: 0988\nmang thang');
+  assert.equal(f.name, 'Lắp camera'); assert.equal(f.address, '12 Nguyễn Trãi'); assert.equal(f.customer, '0988'); assert.equal(f.note, 'mang thang');
+});
+
+test('job đầy đủ với khách có sẵn', () => {
+  const { draft, errors } = parseJob(`/taojob
+Tên: Lắp camera 4 mắt
+Khách: 0912.345.678
+Loại: lắp đặt
+Ưu tiên: cao
+Hẹn: mai 9h
+Giao: thanhdt
+Hỗ trợ: NV0013
+Báo giá: 2tr
+Ghi chú: mang dây`, state, owner, NOW);
+  assert.deepEqual(errors, []);
+  assert.equal(draft.customer.id, 'KH0001');
+  assert.equal(draft.address, '5 Láng Hạ', 'lấy địa chỉ khách khi không ghi');
+  assert.equal(draft.type, 'Lắp đặt'); assert.equal(draft.priority, 'Cao');
+  assert.equal(draft.due, '2026-12-10T09:00');
+  assert.equal(draft.assignee, 'NV0012'); assert.deepEqual(draft.team, ['NV0013']);
+  assert.equal(draft.quote, 2000000); assert.equal(draft.quotePending, false);
+  assert.equal(draft.jobManager, 'NV0002'); assert.equal(draft.branch, 'CN1');
+  assert.match(draft.note, /mang dây\n\(Tạo qua Zalo Bot bởi Nguyễn Việt Hưng\)/);
+  assert.match(previewJob(draft, state), /Trưởng nhóm: Mai Thành Đạt/);
+});
+
+test('khách mới theo SĐT', () => {
+  const { draft, errors } = parseJob('/taojob\nTên: Sửa wifi\nKhách: Chị Lan 0987 654 321\nĐịa chỉ: 1 Kim Mã', state, owner, NOW);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(draft.customer.create, { name: 'Chị Lan', phone: '0987654321', address: '1 Kim Mã' });
+  assert.equal(draft.quotePending, true); assert.equal(draft.type, 'Sửa tại chỗ'); assert.equal(draft.priority, 'Trung bình');
+});
+
+test('báo lỗi rõ ràng', () => {
+  const { errors } = parseJob('/taojob\nKhách: Ai đó\nGiao: Tuấn\nHỗ trợ: Nghỉ Việc\nHẹn: lúc nào đó', state, owner, NOW);
+  const e = errors.join('|');
+  assert.match(e, /Thiếu Tên/); assert.match(e, /Không tìm thấy khách "Ai đó"/);
+  assert.match(e, /Thiếu Địa chỉ/); assert.match(e, /"Tuấn" khớp nhiều người/);
+  assert.match(e, /Không tìm thấy nhân viên "Nghỉ Việc"/); assert.match(e, /giờ hẹn/);
+});
+
+test('createJob tạo khách mới rồi tạo job, gửi revision và Origin', async () => {
+  const calls = [];
+  const fakeFetch = async (url, opt = {}) => {
+    if (url.endsWith('/api/staff/login')) return new Response('{}', { headers: { 'Set-Cookie': 'sid=a; Path=/' } });
+    if (url.endsWith('/api/state')) return Response.json({ state, actor: { id: 'BOT' }, revision: 41 });
+    const body = JSON.parse(opt.body);
+    calls.push(body);
+    assert.equal(opt.headers.Origin, 'https://x.test');
+    if (calls.length === 2 && body.revision === 41) return Response.json({ conflict: true, revision: 42, error: 'conflict' }, { status: 409 });
+    return Response.json({ id: body.data.collection === 'customers' ? 'KH9999' : 'DV0100', revision: 43 });
+  };
+  const lthn = new LthnClient({ baseUrl: 'https://x.test', username: 'u', password: 'p', fetchImpl: fakeFetch, log: {} });
+  const { draft } = parseJob('/taojob\nTên: Sửa wifi\nKhách: Chị Lan 0987654321\nĐịa chỉ: 1 Kim Mã\nGiao: NV0012', state, owner, NOW);
+  const r = await createJob(lthn, draft);
+  assert.equal(r.id, 'DV0100');
+  assert.equal(calls[0].action, 'record'); assert.equal(calls[0].data.collection, 'customers'); assert.equal(calls[0].data.quickCustomer, true);
+  const job = calls.at(-1);
+  assert.equal(job.data.collection, 'jobs'); assert.equal(job.data.customer, 'KH9999'); assert.equal(job.revision, 42, 'thử lại với revision mới khi xung đột');
+  assert.equal(calls[1].token, calls[2].token, 'giữ nguyên token khi thử lại');
+  assert.equal(job.data.assignee, 'NV0012'); assert.equal(job.data.quotePending, true);
+});
+
+test('luồng chat: /taojob → OK → tạo; nhân viên kỹ thuật bị chặn', async () => {
+  const sent = [];
+  const created = [];
+  const bot = { typing() {}, sendText: async (c, t) => sent.push(t) };
+  const lthn = { getState: async () => ({ state }), action: async (a, d) => { created.push(d); return { id: 'DV0101' }; } };
+  const { processUpdate } = createApp({ bot, lthn, secret: 'x'.repeat(10), users: parseUserMap('o:NV0002,k:NV0012'), log: {}, now: () => NOW });
+  const msg = (from, text) => ({ message: { from: { id: from }, chat: { id: from }, text } });
+  await processUpdate(msg('o', '/taojob'));
+  assert.match(sent.at(-1), /Mẫu tạo job/);
+  await processUpdate(msg('o', '/taojob\nTên: Lắp mạng\nKhách: 0912345678\nĐịa chỉ: 9 Huế'));
+  assert.match(sent.at(-1), /Xác nhận tạo job/);
+  await processUpdate(msg('o', 'OK'));
+  assert.match(sent.at(-1), /Đã tạo job DV0101/);
+  assert.equal(created.length, 1);
+  await processUpdate(msg('o', 'ok'));
+  assert.equal(created.length, 1, 'không tạo lặp');
+  await processUpdate(msg('k', '/taojob\nTên: a\nKhách: 0912345678\nĐịa chỉ: b'));
+  assert.match(sent.at(-1), /chưa được phép/);
+  await processUpdate(msg('o', '/taojob\nTên: X\nKhách: 0912345678\nĐịa chỉ: Y'));
+  await processUpdate(msg('o', 'hủy'));
+  assert.match(sent.at(-1), /Đã hủy/);
+});

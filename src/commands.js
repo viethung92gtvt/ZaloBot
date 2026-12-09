@@ -15,6 +15,7 @@ export const HELP = [
   '/phieu SC0016 — chi tiết phiếu sửa chữa / công việc',
   '/khach 0912345678 — tra khách theo SĐT hoặc tên',
   '/ton tên sản phẩm — tồn kho và giá',
+  '/taojob — tạo công việc thi công mới (nhắn /taojob để xem mẫu)',
   '/id — xem Zalo ID của bạn',
   'Có thể bỏ dấu "/" (ví dụ: viec, homnay), nhắn thẳng mã phiếu (SC0016) hoặc số điện thoại.',
 ].join('\n');

@@ -3,7 +3,8 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { ZaloBot } from './zalo.js';
 import { LthnClient } from './lthn.js';
-import { handle, todayVN, reminderFor } from './commands.js';
+import { handle, todayVN, reminderFor, fold } from './commands.js';
+import { parseJob, previewJob, createJob, TEMPLATE } from './jobs.js';
 
 // ZALO_USERS="zaloId1:NV0005,zaloId2:NV0012"
 export function parseUserMap(s) {
@@ -29,7 +30,34 @@ export function cleanText(text) {
   return t;
 }
 
-export function createApp({ bot, lthn, secret, users, reminder = null, log = console, now = () => new Date() }) {
+export function createApp({ bot, lthn, secret, users, reminder = null, log = console, now = () => new Date(),
+  jobRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']) }) {
+  // Tạo job: /taojob → xem trước → OK để tạo. Bản nháp giữ 15 phút cho từng người.
+  const pending = new Map();
+  async function jobFlow(text, ctx, chatId) {
+    const key = `${chatId}|${ctx.zaloId}`;
+    const t = fold(text);
+    if (/^\/?taojob\b|^\/?tao job\b/.test(t)) {
+      if (!jobRoles.has(ctx.me.role)) return `Vai trò "${ctx.me.role}" chưa được phép tạo job qua bot.`;
+      const body = text.replace(/^\/?\s*t[aạ]o\s*job/i, '').trim();
+      if (!body) return TEMPLATE;
+      const { draft, errors } = parseJob(text, ctx.state, ctx.me, ctx.now);
+      if (errors.length) return `Chưa tạo được job:\n• ${errors.join('\n• ')}\n\n${TEMPLATE}`;
+      pending.set(key, { draft, at: Date.now() });
+      return previewJob(draft, ctx.state);
+    }
+    const p = pending.get(key);
+    if (!p || Date.now() - p.at > 15 * 60e3) { pending.delete(key); return null; }
+    if (/^(ok|oke|okay|dong y|tao|xac nhan|co|yes|y)$/.test(t)) {
+      pending.delete(key);
+      const r = await createJob(lthn, p.draft);
+      log.info?.(`[job] ${ctx.me.id} tạo ${r.id}`);
+      return `✅ Đã tạo job ${r.id}: ${p.draft.name}\nXem chi tiết: /phieu ${r.id}`;
+    }
+    if (/^(huy|thoi|khong|no|cancel)$/.test(t)) { pending.delete(key); return 'Đã hủy bản nháp job.'; }
+    return null;
+  }
+
   async function processUpdate(update) {
     const msg = update?.message || update?.result?.message;
     if (!msg || typeof msg.text !== 'string') return;
@@ -47,10 +75,11 @@ export function createApp({ bot, lthn, secret, users, reminder = null, log = con
         ctx = { ...ctx, state: data.state, me: me || null };
         if (!me) log.warn?.(`[bot] ${nv} được cấu hình nhưng không có trong LTHNShop`);
       }
-      reply = handle(cleanText(msg.text), ctx);
+      reply = ctx.me ? await jobFlow(cleanText(msg.text), ctx, chatId) : null;
+      if (reply === null) reply = handle(cleanText(msg.text), ctx);
     } catch (err) {
       log.error?.('[bot] lỗi xử lý:', err.message);
-      reply = 'Xin lỗi, hiện không đọc được dữ liệu LTHNShop. Vui lòng thử lại sau ít phút.';
+      reply = `Xin lỗi, chưa thực hiện được: ${err.message}. Vui lòng thử lại sau ít phút.`;
     }
     log.info?.(`[bot] ${nv || 'chưa liên kết'} (${zaloId}): ${msg.text.slice(0, 60)}`);
     await bot.sendText(chatId, reply);
@@ -171,7 +200,8 @@ async function main() {
   const users = parseUserMap(process.env.ZALO_USERS);
   const hours = parseHours(process.env.REMIND_HOURS ?? '8,14,17');
   const reminder = createReminder({ bot, lthn, users, hours });
-  const { server } = createApp({ bot, lthn, secret, users, reminder });
+  const jobRoles = new Set((process.env.JOB_CREATOR_ROLES || 'Quản lý,Tổng quản,Chủ tiệm').split(',').map((x) => x.trim()).filter(Boolean));
+  const { server } = createApp({ bot, lthn, secret, users, reminder, jobRoles });
   const port = Number(process.env.PORT || 3000);
   server.listen(port, () => console.log(`Zalo Bot LTHNShop lắng nghe cổng ${port}, ${users.size} người dùng đã liên kết`));
   if (hours.length) {

@@ -14,9 +14,34 @@ Máy chủ nhỏ (Node.js, không cần thư viện ngoài) nhận tin nhắn t�
 | `/khach 0912345678` hoặc nhắn SĐT | Thông tin khách và các phiếu gần nhất |
 | `/ton ram 16gb` | Tồn kho và giá (không dấu cũng tìm được) |
 | `/nhac` | Xem ngay bản nhắc việc chưa hoàn thành |
+| `/taojob` | Tạo công việc thi công mới (xem mục bên dưới) |
 | `/id` | Hiện Zalo ID để quản lý cấp quyền |
 
 Người chưa được liên kết chỉ nhận lời chào kèm Zalo ID của họ, không xem được dữ liệu. Nhân viên "Ngừng hoạt động" bị chặn.
+
+## Tạo job (công việc thi công) qua Zalo
+
+Nhắn `/taojob` để nhận mẫu. Gửi lại theo mẫu, mỗi thông tin một dòng:
+
+```
+/taojob
+Tên: Lắp camera 4 mắt
+Khách: 0912345678 Anh Nam
+Địa chỉ: 12 Nguyễn Trãi, Thanh Xuân
+Loại: Lắp đặt
+Ưu tiên: Cao
+Hẹn: mai 9h
+Giao: Đạt
+Hỗ trợ: Tuấn, NV0012
+Báo giá: 1.5tr
+Ghi chú: mang thêm dây mạng
+```
+
+- Bắt buộc: Tên, Khách, Địa chỉ (bỏ trống Địa chỉ thì lấy địa chỉ của khách có sẵn).
+- Khách tìm theo SĐT; SĐT chưa có thì bot tạo khách mới.
+- Nhân viên ghi bằng tên, tên đăng nhập hoặc mã NV; trùng tên bot sẽ hỏi lại.
+- Bot gửi bản xem trước, nhắn **OK** mới tạo, **HỦY** để bỏ. Bản nháp hết hạn sau 15 phút.
+- Chỉ Quản lý, Tổng quản, Chủ tiệm được tạo (đổi bằng biến `JOB_CREATOR_ROLES`). Ghi chú job có dòng "Tạo qua Zalo Bot bởi …".
 
 ## Tự động nhắc việc chưa hoàn thành
 
@@ -53,7 +78,7 @@ Khi chạy trên máy cần đường hầm HTTPS (ngrok, Cloudflare Tunnel) r�
 
 - Token, secret và mật khẩu chỉ nằm trong biến môi trường, không ghi vào mã nguồn.
 - Mọi request Webhook phải có header `X-Bot-Api-Secret-Token` đúng, nếu không bị từ chối (401).
-- Bot chỉ đọc, không ghi gì vào LTHNShop.
+- Bot chỉ ghi vào LTHNShop khi tạo job (sau khi người dùng nhắn OK), ngoài ra chỉ đọc.
 
 ## Cấu trúc
 

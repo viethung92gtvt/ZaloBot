@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 // Client đọc dữ liệu LTHNShop bằng tài khoản nhân viên riêng của bot.
 // Website không có API công khai: bot đăng nhập như trình duyệt (cookie phiên)
 // và đọc /api/state (toàn bộ dữ liệu, ~10 MB). Kết quả được cache vài chục giây.
@@ -55,6 +56,29 @@ export class LthnClient {
       return this.fetchState(false);
     }
     return body;
+  }
+
+  // Ghi dữ liệu giống trình duyệt: POST /api/action {action, data, revision, token}.
+  // token cố định cho mỗi thao tác để máy chủ không tạo trùng khi gửi lại.
+  async action(action, data, { token = crypto.randomUUID() } = {}) {
+    let revision = (await this.getState({ fresh: true })).revision;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await this.fetch(`${this.baseUrl}/api/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: this.cookie, ...this.originHeaders() },
+        body: JSON.stringify({ action, data, revision, token }),
+      });
+      let obj = {};
+      try { obj = await res.json(); } catch {}
+      if (res.status === 401 && attempt === 0) { await this.login(); continue; }
+      if (res.ok) {
+        this.cache = null;
+        return obj;
+      }
+      if (obj.conflict && Number.isSafeInteger(obj.revision)) { revision = obj.revision; continue; }
+      throw new Error(obj.error || `LTHNShop từ chối lưu (HTTP ${res.status})`);
+    }
+    throw new Error('LTHNShop đang bận (xung đột dữ liệu), thử lại sau.');
   }
 
   // Trả về { state, actor, revision, ... } — dùng cache nếu còn mới.
