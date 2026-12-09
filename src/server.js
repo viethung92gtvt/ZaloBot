@@ -138,6 +138,15 @@ async function main() {
   server.listen(port, () => console.log(`Zalo Bot LTHNShop lắng nghe cổng ${port}, ${users.size} người dùng đã liên kết`));
   if (process.env.MORNING_HOUR) startMorningDigest({ bot, lthn, users, hour: Number(process.env.MORNING_HOUR) });
   lthn.getState().then(() => console.log('Đã kết nối LTHNShop')).catch((e) => console.error(e.message));
+
+  // Tự đăng ký Webhook khi khởi động (Render cấp sẵn RENDER_EXTERNAL_URL).
+  const publicUrl = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
+  if (publicUrl && process.env.AUTO_SET_WEBHOOK !== 'false') {
+    const url = publicUrl.replace(/\/+$/, '') + '/webhook';
+    bot.setWebhook(url, secret)
+      .then((r) => console.log(`Đã đăng ký Webhook ${url}`, JSON.stringify(r?.verification || r || {})))
+      .catch((e) => console.error('Đăng ký Webhook lỗi:', e.message));
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e.message); process.exit(1); });

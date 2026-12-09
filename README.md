@@ -25,8 +25,8 @@ Tùy chọn: đặt `MORNING_HOUR=7` để bot gửi danh sách việc cho từn
 2. **Đưa mã nguồn lên GitHub**: tạo kho riêng tư (private), tải toàn bộ thư mục này lên. Không tải file `.env`.
 3. **Tạo Web Service trên Render** (render.com): New → Web Service → chọn kho vừa tạo.
    - Region: Singapore. Runtime: Node. Build command: để trống. Start command: `npm start`.
-   - Environment: thêm các biến trong `.env.example` (`ZALO_BOT_TOKEN`, `WEBHOOK_SECRET`, `LTHN_USERNAME`, `LTHN_PASSWORD`, `PUBLIC_URL`, `ZALO_USERS`…).
-4. **Đăng ký Webhook với Zalo**: khi dịch vụ chạy, vào tab Shell của Render và chạy `npm run set-webhook`. Kết quả có `"ok": true` là xong. Kiểm tra lại bằng `npm run webhook-info`.
+   - Environment: thêm các biến trong `.env.example` (`ZALO_BOT_TOKEN`, `WEBHOOK_SECRET`, `LTHN_USERNAME`, `LTHN_PASSWORD`, `ZALO_USERS`…).
+4. **Đăng ký Webhook với Zalo**: bot tự đăng ký khi khởi động (dùng địa chỉ Render cấp sẵn, hoặc `PUBLIC_URL` nếu có). Trong tab Logs sẽ thấy dòng "Đã đăng ký Webhook". Đặt `AUTO_SET_WEBHOOK=false` để tắt.
 5. **Liên kết nhân viên**: mỗi người nhắn `/id` cho bot, gửi mã cho anh. Anh thêm vào biến `ZALO_USERS` dạng `zaloId:NV0012`, lưu lại (Render tự khởi động lại).
 
 Lưu ý gói miễn phí của Render ngủ sau 15 phút không có truy cập, tin nhắn đầu tiên có thể chậm khoảng 1 phút hoặc bị lỡ. Để bot luôn sẵn sàng nên dùng gói Starter (7 USD/tháng) hoặc Railway.
