@@ -162,7 +162,7 @@ function cmdTongQuan(ctx, arg = '') {
   const out = [`📊 TỔNG QUAN${want ? '' : ' (mới cập nhật lên trước)'}`];
   for (const [, title, list, kind] of sections) {
     out.push(`\n${title}: ${list.length} (${count(list)})`);
-    for (const x of list) out.push(compactLine(ix, x, kind));
+    for (const x of list) out.push('\n' + compactLine(ix, x, kind));
   }
   if (!want) out.push('\nLọc: tongquan thicong · tongquan suachua · tongquan online');
   return out.join('\n');

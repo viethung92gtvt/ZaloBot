@@ -42,7 +42,8 @@ export function splitText(text, max = MAX_TEXT) {
   const out = [];
   let rest = String(text || '').trim() || '(trống)';
   while (rest.length > max) {
-    let cut = rest.lastIndexOf('\n', max);
+    let cut = rest.lastIndexOf('\n\n', max); // ưu tiên cắt giữa hai việc
+    if (cut < max * 0.5) cut = rest.lastIndexOf('\n', max);
     if (cut < max * 0.5) cut = max;
     out.push(rest.slice(0, cut).trimEnd());
     rest = rest.slice(cut).trimStart();
