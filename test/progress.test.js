@@ -43,9 +43,9 @@ test('luồng chat: một tin và hỏi nội dung', async () => {
   const say = (text) => processUpdate({ message: { from: { id: 'd' }, chat: { id: 'g' }, text: '@Bot Notification LaptopHN ' + text } });
   await say('capnhat SC0030 Đã thay xong màn hình, chờ test');
   assert.deepEqual(actions[0], ['service-progress', { collection: 'repairs', id: 'SC0030', note: 'Mai Thành Đạt (Zalo): Đã thay xong màn hình, chờ test' }]);
-  assert.match(sent.at(-1), /✅ Đã cập nhật tình hình SC0030/);
+  assert.match(sent.at(-1), /✅ Đã cập nhật tình hình SC0030[\s\S]*🔧 [\s\S]*👤 [\s\S]*📝 Đã thay xong màn hình/);
   await say('cập nhật DV0071');
-  assert.match(sent.at(-1), /DV0071 Lắp mạng · Đang làm[\s\S]*Nhập nội dung/);
+  assert.match(sent.at(-1), /DV0071 · Đang làm\n🔧 Lắp mạng[\s\S]*Nhập nội dung/);
   await say('Đã kéo xong dây tầng 2');
   assert.deepEqual(actions[1][1], { collection: 'jobs', id: 'DV0071', note: 'Mai Thành Đạt (Zalo): Đã kéo xong dây tầng 2' });
   await say('capnhat SC0030');

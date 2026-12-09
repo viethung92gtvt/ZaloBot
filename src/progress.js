@@ -28,7 +28,18 @@ export function checkTarget(state, me, code) {
 
 export function brief(state, r) {
   const c = (state.customers || []).find((x) => x.id === r.customer);
-  return `${r.id} ${r.name || r.device || ''} · ${r.status}${c ? `\n👤 ${c.name || ''}${c.phone ? ' · ' + c.phone : ''}` : ''}`;
+  const lines = [`${r.id} · ${r.status || ''}`];
+  const work = r.device
+    ? [r.device, r.issue].filter(Boolean).join(' — ')
+    : [r.name, r.type].filter(Boolean).join(' · ');
+  if (work) lines.push(`🔧 ${work}`);
+  if (c || r.customer) {
+    const cust = c ? [c.name, c.phone].filter(Boolean).join(' · ') : r.customer;
+    lines.push(`👤 ${cust}`);
+  }
+  const addr = r.address || c?.address;
+  if (addr && !r.device) lines.push(`📍 ${addr}`);
+  return lines.join('\n');
 }
 
 export function noteFor(me, text) {

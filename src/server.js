@@ -84,7 +84,7 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
   async function save({ collection, record }, body, ctx) {
     await saveProgress(lthn, collection, record.id, noteFor(ctx.me, body));
     log.info?.(`[cập nhật] ${ctx.me.id} → ${record.id}`);
-    return `✅ Đã cập nhật tình hình ${record.id}: ${body.trim().slice(0, 200)}`;
+    return `✅ Đã cập nhật tình hình ${brief(ctx.state, record)}\n📝 ${body.trim().slice(0, 300)}`;
   }
 
   async function jobFlow(text, ctx, chatId) {
