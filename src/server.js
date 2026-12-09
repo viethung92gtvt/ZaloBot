@@ -5,7 +5,7 @@ import { ZaloBot } from './zalo.js';
 import { LthnClient } from './lthn.js';
 import { handle, todayVN, reminderFor, fold } from './commands.js';
 import { staleReport } from './stale.js';
-import { parseJob, previewJob, createJob, TEMPLATE, FIELD_ORDER } from './jobs.js';
+import { parseJob, previewJob, createJob, customerInfo, splitCmd, KINDS } from './jobs.js';
 import { createLinking, renderPersist } from './linking.js';
 import { checkTarget, brief, noteFor, saveProgress, parseUpdate, isUpdateCmd } from './progress.js';
 
@@ -41,23 +41,28 @@ export function cleanText(text, names = BOT_NAMES) {
 
 export function createApp({ bot, lthn, secret, users, reminder = null, linking = null, stale = null, log = console, now = () => new Date(),
   jobRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']) }) {
-  // Tạo job: /taojob → xem trước → OK để tạo. Bản nháp giữ 15 phút cho từng người.
+  // Tạo job: /taojob [suachua|online] → xem trước → OK để tạo. Bản nháp giữ 15 phút cho từng người.
   const pending = new Map();
-  const N = FIELD_ORDER.length;
-  const ask = (i, extra = '') => `${extra}${i + 1}/${N}. ${FIELD_ORDER[i][1]}?${!FIELD_ORDER[i][2] ? ' (- để bỏ qua, XONG để tạo luôn)' : ''}`;
-  const textOf = (values) => ['/taojob', ...FIELD_ORDER.map((_, i) => values[i] ?? '-')].join('\n');
+  const fieldsOf = (kind) => KINDS[kind].fields;
+  const ask = (kind, i, extra = '') => {
+    const F = fieldsOf(kind);
+    return `${extra}${i + 1}/${F.length}. ${F[i][1]}?${!F[i][2] ? ' (- để bỏ qua, XONG để tạo luôn)' : ''}`;
+  };
+  const textOf = (kind, values) => fieldsOf(kind).map((_, i) => values[i] ?? '-').join('\n');
+  const parseOf = (kind, values, ctx) => parseJob(textOf(kind, values), ctx.state, ctx.me, ctx.now, { positional: true, kind });
 
   // Xem trước, hoặc chuyển sang hỏi lại đúng những thông tin bot chưa hiểu.
-  function preview(key, ctx, values) {
-    const { draft, errors, fieldErrors } = parseJob(textOf(values), ctx.state, ctx.me, ctx.now, { positional: true });
+  function preview(key, ctx, kind, values) {
+    const F = fieldsOf(kind);
+    const { draft, errors, fieldErrors } = parseOf(kind, values, ctx);
     if (errors.length) {
-      const queue = FIELD_ORDER.map(([f], i) => (fieldErrors[f] ? i : -1)).filter((i) => i >= 0);
-      if (!queue.length) { pending.delete(key); return `Chưa tạo được job:\n• ${errors.join('\n• ')}`; }
+      const queue = F.map(([f], i) => (fieldErrors[f] ? i : -1)).filter((i) => i >= 0);
+      if (!queue.length) { pending.delete(key); return `Chưa tạo được ${KINDS[kind].title}:\n• ${errors.join('\n• ')}`; }
       queue.forEach((i) => { values[i] = undefined; });
-      pending.set(key, { values, queue, at: Date.now() });
-      return ask(queue[0], `Bot chưa hiểu một số thông tin:\n• ${queue.map((i) => fieldErrors[FIELD_ORDER[i][0]]).join('\n• ')}\n\nNhập lại `);
+      pending.set(key, { kind, values, queue, at: Date.now() });
+      return ask(kind, queue[0], `Bot chưa hiểu một số thông tin:\n• ${queue.map((i) => fieldErrors[F[i][0]]).join('\n• ')}\n\nNhập lại `);
     }
-    pending.set(key, { draft, at: Date.now() });
+    pending.set(key, { draft, kind, at: Date.now() });
     return previewJob(draft, ctx.state);
   }
 
@@ -91,37 +96,54 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
   async function jobFlow(text, ctx, chatId) {
     const key = `${chatId}|${ctx.zaloId}`;
     const t = fold(text);
-    if (/^\/?taojob\b|^\/?tao job\b/.test(t)) {
-      if (!jobRoles.has(ctx.me.role)) return `Vai trò "${ctx.me.role}" chưa được phép tạo job qua bot.`;
-      const body = text.replace(/^\/?\s*t[aạ]o\s*job/i, '').trim();
+    const cmd = splitCmd(text);
+    if (cmd) {
+      const { kind, body } = cmd;
+      if (!jobRoles.has(ctx.me.role)) return `Vai trò "${ctx.me.role}" chưa được phép tạo ${KINDS[kind].title} qua bot.`;
       if (!body) {
         // Hỏi lần lượt từng thông tin
-        pending.set(key, { values: [], queue: FIELD_ORDER.map((_, i) => i), seq: true, at: Date.now() });
-        return ask(0, 'Tạo job mới (nhắn HỦY để dừng).\n');
+        pending.set(key, { kind, values: [], queue: fieldsOf(kind).map((_, i) => i), seq: true, at: Date.now() });
+        return ask(kind, 0, `Tạo ${KINDS[kind].title} mới (nhắn HỦY để dừng).\n`);
       }
       // Một tin nhiều dòng: đổi về danh sách giá trị theo thứ tự
-      const { fields } = parseJob(text, ctx.state, ctx.me, ctx.now);
-      const values = FIELD_ORDER.map(([f]) => fields[f]);
-      return preview(key, ctx, values);
+      const { fields } = parseJob(text, ctx.state, ctx.me, ctx.now, { kind });
+      const values = fieldsOf(kind).map(([f]) => fields[f]);
+      return preview(key, ctx, kind, values);
     }
     const w = pending.get(key);
     if (w?.queue && Date.now() - w.at <= 15 * 60e3) {
-      if (/^(huy|thoi|cancel)$/.test(t)) { pending.delete(key); return 'Đã hủy tạo job.'; }
+      const { kind } = w;
+      const F = fieldsOf(kind);
+      if (/^(huy|thoi|cancel)$/.test(t)) { pending.delete(key); return `Đã hủy tạo ${KINDS[kind].title}.`; }
       w.at = Date.now();
+      const ci = F.findIndex(([f]) => f === 'customer');
+      if (/^sai( khach)?$/.test(t) && w.values[ci] !== undefined) {
+        // Nhập lại khách hàng
+        w.values[ci] = undefined;
+        if (w.queue[0] !== ci) w.queue.unshift(ci);
+        return ask(kind, ci, 'Nhập lại ');
+      }
       const i = w.queue[0];
-      const [field, label, required] = FIELD_ORDER[i];
+      const [field, label, required] = F[i];
       if (/^(xong|het|tao luon)$/.test(t)) {
-        if (w.seq && w.values[0] && w.values[1] && w.values[2]) return preview(key, ctx, w.values);
-        return ask(i, 'Còn thiếu thông tin bắt buộc.\n');
+        if (F.every(([, , req], j) => !req || w.values[j] !== undefined)) return preview(key, ctx, kind, w.values);
+        return ask(kind, i, 'Còn thiếu thông tin bắt buộc.\n');
       }
       const value = field === 'note' ? text.trim() : text.replace(/\n+/g, ' ').trim();
-      if (!value || (required && /^[-–—.]$/.test(value))) return ask(i, `${label} là bắt buộc.\n`);
-      w.values[i] = value;
-      const { fieldErrors } = parseJob(textOf(w.values), ctx.state, ctx.me, ctx.now, { positional: true });
-      if (fieldErrors[field]) { w.values[i] = undefined; return ask(i, `Bot chưa hiểu: ${fieldErrors[field]}\nNhập lại `); }
+      const skip = /^[-–—.]$/.test(value);
+      if (!value) return ask(kind, i, `${label} là bắt buộc.\n`);
+      w.values[i] = skip ? undefined : value;
+      const { draft, fieldErrors } = parseOf(kind, w.values, ctx);
+      if (required && skip && fieldErrors[field]) return ask(kind, i, `${label} là bắt buộc.\n`);
+      if (fieldErrors[field]) { w.values[i] = undefined; return ask(kind, i, `Bot chưa hiểu: ${fieldErrors[field]}\nNhập lại `); }
+      if (required && skip) w.values[i] = '-';
       w.queue.shift();
-      if (w.queue.length) return ask(w.queue[0]);
-      return preview(key, ctx, w.values);
+      let extra = '';
+      if (field === 'customer' && draft.customer) {
+        extra = `${customerInfo(draft.customer, ctx.state)}\n${kind === 'tc' && draft.customer.id && draft.address ? 'Ở bước địa chỉ, nhắn - để dùng địa chỉ trên. ' : ''}Sai khách thì nhắn SAI để nhập lại.\n\n`;
+      }
+      if (w.queue.length) return ask(kind, w.queue[0], extra);
+      return extra + preview(key, ctx, kind, w.values);
     }
     const p = pending.get(key);
     if (!p || !p.draft || Date.now() - p.at > 15 * 60e3) { pending.delete(key); return null; }
@@ -129,9 +151,9 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
       pending.delete(key);
       const r = await createJob(lthn, p.draft);
       log.info?.(`[job] ${ctx.me.id} tạo ${r.id}`);
-      return `✅ Đã tạo job ${r.id}: ${p.draft.name}\nXem chi tiết: /phieu ${r.id}`;
+      return `✅ Đã tạo ${KINDS[p.kind || 'tc'].title} ${r.id}: ${p.draft.name || p.draft.device}\nXem chi tiết: /phieu ${r.id}`;
     }
-    if (/^(huy|thoi|khong|no|cancel)$/.test(t)) { pending.delete(key); return 'Đã hủy bản nháp job.'; }
+    if (/^(huy|thoi|khong|no|cancel)$/.test(t)) { pending.delete(key); return 'Đã hủy bản nháp.'; }
     return null;
   }
 

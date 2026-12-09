@@ -110,7 +110,7 @@ test('luồng chat: /taojob → OK → tạo; nhân viên kỹ thuật bị ch�
   await processUpdate(msg('o', '/taojob\nTên: Lắp mạng\nKhách: 0912345678\nĐịa chỉ: 9 Huế'));
   assert.match(sent.at(-1), /Xác nhận tạo job/);
   await processUpdate(msg('o', 'OK'));
-  assert.match(sent.at(-1), /Đã tạo job DV0101/);
+  assert.match(sent.at(-1), /Đã tạo job thi công DV0101/);
   assert.equal(created.length, 1);
   await processUpdate(msg('o', 'ok'));
   assert.equal(created.length, 1, 'không tạo lặp');
@@ -166,7 +166,7 @@ test('hỏi lần lượt từng thông tin', async () => {
   await say('-'); assert.match(sent.at(-1), /5\/10/);
   await say('cao'); assert.match(sent.at(-1), /6\/10/);
   await say('xong'); assert.match(sent.at(-1), /Xác nhận tạo job[\s\S]*Ưu tiên: Cao/);
-  await say('ok'); assert.match(sent.at(-1), /Đã tạo job DV0102/);
+  await say('ok'); assert.match(sent.at(-1), /Đã tạo job thi công DV0102/);
   assert.equal(created[0].name, 'Lắp mạng LAN'); assert.equal(created[0].priority, 'Cao'); assert.equal(created[0].type, 'Sửa tại chỗ');
   await say('/taojob'); await say('huỷ'); assert.match(sent.at(-1), /Đã hủy/);
 });
@@ -206,4 +206,71 @@ test('một tin có lỗi: chỉ hỏi lại các dòng sai, giữ phần đúng
   await say('Đạt'); assert.match(sent.at(-1), /Xác nhận tạo job[\s\S]*Loại: Lắp đặt · Ưu tiên: Cao[\s\S]*Báo giá: 1\.000\.000đ[\s\S]*Ghi chú: ghi chú/);
   await say('ok');
   assert.equal(created[0].due, '2026-12-10T09:00');
+});
+
+test('nhận lệnh taojob suachua / online, không nhầm tên job', async () => {
+  const { splitCmd } = await import('../src/jobs.js');
+  assert.deepEqual(splitCmd('/taojob suachua'), { kind: 'sc', body: '' });
+  assert.deepEqual(splitCmd('taojob Sửa chữa\nDell'), { kind: 'sc', body: 'Dell' });
+  assert.deepEqual(splitCmd('tạo job online'), { kind: 'ol', body: '' });
+  assert.deepEqual(splitCmd('/taojob Sửa wifi\n0912'), { kind: 'tc', body: 'Sửa wifi\n0912' });
+  assert.equal(splitCmd('tongquan'), null);
+});
+
+test('phiếu sửa chữa: hỏi lần lượt, xác nhận khách, tạo repairs', async () => {
+  const sent = [];
+  const created = [];
+  const st = { ...state, repairs: [{ id: 'SC0030', device: 'HP 840', customer: 'KH0001', at: '2026-12-01T10:00', status: 'Đã trả máy' }] };
+  const bot = { typing() {}, sendText: async (c, t) => sent.push(t) };
+  const lthn = { getState: async () => ({ state: st }), action: async (a, d) => { created.push(d); return { id: 'SC0040' }; } };
+  const { processUpdate } = createApp({ bot, lthn, secret: 'x'.repeat(10), users: parseUserMap('o:NV0002'), log: {}, now: () => NOW });
+  const say = (text) => processUpdate({ message: { from: { id: 'o' }, chat: { id: 'o' }, text } });
+  await say('taojob suachua'); assert.match(sent.at(-1), /phiếu sửa chữa[\s\S]*1\/10\. Thiết bị/);
+  await say('Dell 5300'); assert.match(sent.at(-1), /2\/10\. Khách hàng/);
+  await say('0987000111');
+  assert.match(sent.at(-1), /🆕 Khách mới: Khách 0987000111[\s\S]*SAI để nhập lại[\s\S]*3\/10\. Lỗi/);
+  await say('sai'); assert.match(sent.at(-1), /Nhập lại 2\/10\. Khách hàng/);
+  await say('0912345678');
+  assert.match(sent.at(-1), /👤 KH0001 Anh Nam · 0912345678\n📍 5 Láng Hạ\n🗂 1 phiếu trước, gần nhất SC0030 HP 840 \(01\/12\)[\s\S]*3\/10\. Lỗi/);
+  await say('Không lên nguồn'); assert.match(sent.at(-1), /4\/10\. Loại phiếu/);
+  await say('bảo hành'); assert.match(sent.at(-1), /tạo trên web/);
+  await say('kiểm tra'); await say('Đạt');
+  await say('xong');
+  assert.match(sent.at(-1), /Xác nhận tạo phiếu sửa chữa[\s\S]*Thiết bị: Dell 5300[\s\S]*Lỗi khách báo: Không lên nguồn[\s\S]*👤 KH0001[\s\S]*Loại phiếu: Kiểm tra[\s\S]*Kỹ thuật viên: Mai Thành Đạt/);
+  await say('ok');
+  assert.match(sent.at(-1), /Đã tạo phiếu sửa chữa SC0040: Dell 5300/);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].collection, 'repairs');
+  assert.equal(created[0].customer, 'KH0001');
+  assert.equal(created[0].type, 'Kiểm tra');
+  assert.equal(created[0].issue, 'Không lên nguồn');
+  assert.equal(created[0].assignee, 'NV0012');
+});
+
+test('việc online: một tin, không cần địa chỉ, workMode online', async () => {
+  const sent = [];
+  const created = [];
+  const bot = { typing() {}, sendText: async (c, t) => sent.push(t) };
+  const lthn = { getState: async () => ({ state }), action: async (a, d) => { created.push(d); return { id: 'OL0021' }; } };
+  const { processUpdate } = createApp({ bot, lthn, secret: 'x'.repeat(10), users: parseUserMap('o:NV0002'), log: {}, now: () => NOW });
+  const say = (text) => processUpdate({ message: { from: { id: 'o' }, chat: { id: 'o' }, text } });
+  await say('/taojob online\nCài Office 2021\n0912345678\nUltraViewer\ncài phần mềm');
+  assert.match(sent.at(-1), /Xác nhận tạo việc online[\s\S]*👤 KH0001 Anh Nam[\s\S]*Kênh hỗ trợ: UltraViewer[\s\S]*Loại: Cài phần mềm Online/);
+  await say('OK');
+  assert.match(sent.at(-1), /Đã tạo việc online OL0021/);
+  assert.equal(created[0].workMode, 'online');
+  assert.equal(created[0].remoteChannel, 'UltraViewer');
+  assert.equal(created[0].address, undefined);
+});
+
+test('thi công: dấu - ở bước địa chỉ dùng địa chỉ khách', async () => {
+  const sent = [];
+  const bot = { typing() {}, sendText: async (c, t) => sent.push(t) };
+  const lthn = { getState: async () => ({ state }), action: async () => ({ id: 'DV0200' }) };
+  const { processUpdate } = createApp({ bot, lthn, secret: 'x'.repeat(10), users: parseUserMap('o:NV0002'), log: {}, now: () => NOW });
+  const say = (text) => processUpdate({ message: { from: { id: 'o' }, chat: { id: 'o' }, text } });
+  await say('/taojob'); await say('Lắp wifi'); await say('0912345678');
+  assert.match(sent.at(-1), /nhắn - để dùng địa chỉ trên[\s\S]*3\/10\. Địa chỉ/);
+  await say('-'); assert.match(sent.at(-1), /4\/10/);
+  await say('xong'); assert.match(sent.at(-1), /Địa chỉ thi công: 5 Láng Hạ/);
 });

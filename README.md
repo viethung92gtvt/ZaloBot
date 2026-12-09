@@ -17,6 +17,8 @@ Máy chủ nhỏ (Node.js, không cần thư viện ngoài) nhận tin nhắn t�
 | `/nhanvien` | Danh sách nhân viên đang hoạt động: mã NV, tên, SĐT, vai trò, tên đăng nhập. `/nhanvien tuấn` để lọc, `/nhanvien tất cả` (quản lý) gồm cả người đã nghỉ |
 | `capnhat SC0030 <nội dung>` | Cập nhật tình hình phiếu sửa chữa / job trên LTHNShop (như nút "Cập nhật tình hình" trên web). Bỏ nội dung thì bot hỏi. Người phụ trách, người hỗ trợ và quản lý được cập nhật; phiếu đã đóng thì không |
 | `/taojob` | Tạo công việc thi công mới (xem mục bên dưới) |
+| `taojob suachua` | Tạo phiếu sửa chữa (nhận máy tại cửa hàng) |
+| `taojob online` | Tạo việc online (hỗ trợ từ xa) |
 | `/id` | Hiện Zalo ID để quản lý cấp quyền |
 
 Người chưa được liên kết chỉ nhận lời chào kèm Zalo ID của họ, không xem được dữ liệu. Nhân viên "Ngừng hoạt động" bị chặn.
@@ -39,7 +41,11 @@ Tuấn, NV0012                ← 8. Người hỗ trợ
 mang thêm dây mạng          ← 10. Ghi chú (các dòng sau cũng vào ghi chú)
 ```
 
-**Cách 2: nhắn `/taojob` trống**, bot hỏi lần lượt từng thông tin. Trả lời `-` để bỏ qua, `XONG` để tạo luôn sau bước 3, `HỦY` để dừng.
+**Cách 2: nhắn `/taojob` trống**, bot hỏi lần lượt từng thông tin. Trả lời `-` để bỏ qua, `XONG` để tạo luôn khi đã đủ thông tin bắt buộc, `HỦY` để dừng. Sau khi nhập SĐT, bot hiện thông tin khách (mã, tên, địa chỉ, phiếu gần nhất) để xác nhận; nhắn `SAI` để nhập lại khách.
+
+**Phiếu sửa chữa** (`taojob suachua`), thứ tự: Thiết bị*, Khách*, Lỗi khách báo*, Loại phiếu (Sửa tính phí / Kiểm tra), Kỹ thuật viên, Hẹn trả, Ngoại quan, Phụ kiện, Serial, Ghi chú. Phiếu bảo hành vẫn tạo trên web.
+
+**Việc online** (`taojob online`), thứ tự: Tên*, Khách*, Kênh hỗ trợ, Loại việc, Ưu tiên, Giờ hẹn, Phụ trách, Người hỗ trợ, Báo giá, Ghi chú.
 
 Cách ghi có tiêu đề (`Tên: …`, `Khách: …`) vẫn dùng được.
 

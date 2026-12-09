@@ -18,7 +18,7 @@ export const HELP = [
   'chuacapnhat — việc chưa cập nhật quá 8 tiếng · nhomnhac — đặt nhóm nhận nhắc (quản lý, gõ trong nhóm)',
   '/nhanvien — danh sách nhân viên, mã NV, SĐT (thêm tên để lọc)',
   'capnhat SC0030 <nội dung> — cập nhật tình hình phiếu (bỏ nội dung để bot hỏi)',
-  '/taojob — tạo công việc thi công mới (nhắn /taojob để xem mẫu)',
+  '/taojob — tạo job thi công · taojob suachua — phiếu sửa chữa · taojob online — việc online',
   '/lienket, /gan <mã> [NV], /bogan NV — quản lý liên kết Zalo (quản lý)',
   '/id — xem Zalo ID của bạn',
   'Có thể bỏ dấu "/" (ví dụ: viec, homnay), nhắn thẳng mã phiếu (SC0016) hoặc số điện thoại.',

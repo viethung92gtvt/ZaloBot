@@ -20,6 +20,65 @@ export const FIELD_ORDER = [
   ['note', 'Ghi chú', false, 'mang thêm dây mạng'],
 ];
 
+export const REPAIR_TYPES = ['Sửa tính phí', 'Kiểm tra'];
+export const ONLINE_TYPES = ['Cài Windows Online', 'Cài phần mềm Online', 'Hỗ trợ từ xa', 'Khác'];
+
+export const REPAIR_FIELDS = [
+  ['device', 'Thiết bị / model', true, 'Dell Latitude 5300'],
+  ['customer', 'Khách hàng (SĐT và tên)', true, '0912345678 Anh Nam'],
+  ['issue', 'Lỗi khách báo', true, 'Không lên nguồn'],
+  ['type', 'Loại phiếu (Sửa tính phí / Kiểm tra)', false, 'Sửa tính phí'],
+  ['assignee', 'Kỹ thuật viên (tên hoặc mã NV)', false, 'Đạt'],
+  ['due', 'Hẹn trả', false, 'mai 17h'],
+  ['condition', 'Ngoại quan', false, 'Xước nhẹ nắp'],
+  ['accessories', 'Phụ kiện nhận kèm', false, 'Sạc, túi'],
+  ['serial', 'Serial', false, 'ABC123'],
+  ['note', 'Ghi chú', false, 'Khách cần gấp'],
+];
+
+export const ONLINE_FIELDS = [
+  ['name', 'Tên công việc', true, 'Cài Office 2021'],
+  ['customer', 'Khách hàng (SĐT và tên)', true, '0912345678 Anh Nam'],
+  ['remoteChannel', 'Kênh hỗ trợ (Zalo, UltraViewer, AnyDesk…)', false, 'UltraViewer'],
+  ['type', `Loại việc (${ONLINE_TYPES.join(' / ')})`, false, 'Cài phần mềm Online'],
+  ['priority', 'Ưu tiên (Thấp / Trung bình / Cao)', false, 'Trung bình'],
+  ['due', 'Giờ hẹn', false, 'hôm nay 15h'],
+  ['assignee', 'Nhân viên phụ trách (tên hoặc mã NV)', false, 'Đạt'],
+  ['team', 'Người hỗ trợ', false, '-'],
+  ['quote', 'Báo giá', false, '300k'],
+  ['note', 'Ghi chú', false, 'Khách dùng Win 10'],
+];
+
+export const KINDS = {
+  tc: { title: 'job thi công', cmd: '/taojob', fields: FIELD_ORDER },
+  sc: { title: 'phiếu sửa chữa', cmd: '/taojob suachua', fields: REPAIR_FIELDS },
+  ol: { title: 'việc online', cmd: '/taojob online', fields: ONLINE_FIELDS },
+};
+
+// "suachua" → sc, "online" → ol, "" → tc, từ khác → null
+export function kindOf(word) {
+  const w = fold(word).replace(/\s+/g, '');
+  if (!w) return 'tc';
+  if (/^(suachua|sc|phieusua|nhanmay)$/.test(w)) return 'sc';
+  if (/^(online|ol|onl|tuxa)$/.test(w)) return 'ol';
+  if (/^(thicong|tc)$/.test(w)) return 'tc';
+  return null;
+}
+
+// Tách lệnh: "/taojob suachua\n..." → { kind:'sc', body:'...' }. Không phải lệnh tạo job → null.
+const CMD_RE = /^\/?\s*t[aạ]o\s*job/i;
+export function splitCmd(text) {
+  const t = String(text || '').trim();
+  if (!CMD_RE.test(t)) return null;
+  const rest = t.replace(CMD_RE, '');
+  const nl = rest.indexOf('\n');
+  const first = (nl < 0 ? rest : rest.slice(0, nl)).trim();
+  const after = nl < 0 ? '' : rest.slice(nl + 1);
+  const k = kindOf(first);
+  if (k && first) return { kind: k, body: after.trim() };
+  return { kind: 'tc', body: rest.trim() };
+}
+
 export const TEMPLATE = [
   'Nhắn /taojob rồi xuống dòng ghi lần lượt (không cần tiêu đề), dòng nào bỏ trống thì ghi dấu -:',
   ...FIELD_ORDER.map(([, label, req], i) => `${i + 1}. ${label}${req ? ' *' : ''}`),
@@ -30,6 +89,7 @@ export const TEMPLATE = [
   ...FIELD_ORDER.map(([, , , ex]) => ex),
   '',
   'Hoặc chỉ nhắn /taojob trống, bot sẽ hỏi từng thông tin.',
+  'Phiếu sửa chữa: /taojob suachua · Việc online: /taojob online',
 ].join('\n');
 
 const LABELS = {
@@ -43,16 +103,23 @@ const LABELS = {
   team: ['ho tro', 'thanh vien', 'nhom'],
   quote: ['bao gia', 'gia', 'chi phi'],
   note: ['ghi chu', 'mo ta', 'noi dung', 'note'],
+  device: ['thiet bi', 'may', 'model'],
+  issue: ['loi', 'loi khach bao', 'benh'],
+  serial: ['serial', 'sn', 's/n'],
+  condition: ['ngoai quan', 'tinh trang'],
+  accessories: ['phu kien'],
+  remoteChannel: ['kenh', 'kenh ho tro', 'cong cu'],
 };
 const LABEL_OF = new Map(Object.entries(LABELS).flatMap(([k, arr]) => arr.map((a) => [a, k])));
 
 // Tách "Nhãn: giá trị" theo từng dòng.
 const isSkip = (v) => /^[-–—.]$|^(bo qua|khong|ko|k|trong)$/.test(fold(v));
 
-export function splitFields(text, { positional = false } = {}) {
-  const lines = String(text || '').split(/\r?\n/).map((x) => x.trim());
-  if (lines.length && /^\/?\s*t[aạ]o\s*job/i.test(lines[0])) lines[0] = lines[0].replace(/^\/?\s*t[aạ]o\s*job/i, '').trim();
-  const body = lines.filter((x, i) => x || i > 0).filter(Boolean);
+export function splitFields(text, { positional = false, kind = 'tc' } = {}) {
+  const order = KINDS[kind].fields;
+  const cmd = splitCmd(text);
+  const lines = (cmd ? cmd.body : String(text || '')).split(/\r?\n/).map((x) => x.trim());
+  const body = lines.filter(Boolean);
   const labeled = body.some((line) => {
     const m = line.replace(/^[-•*+]\s*/, '').match(/^([^:：]{1,25})[:：]/);
     return m && LABEL_OF.has(fold(m[1]).replace(/\s+/g, ' '));
@@ -61,30 +128,26 @@ export function splitFields(text, { positional = false } = {}) {
     // Theo thứ tự FIELD_ORDER, dòng thừa đưa vào ghi chú
     const out = {};
     body.forEach((v, i) => {
-      if (i < FIELD_ORDER.length - 1) { if (!isSkip(v)) out[FIELD_ORDER[i][0]] = v; }
+      if (i < order.length - 1) { if (!isSkip(v)) out[order[i][0]] = v; }
       else if (!isSkip(v)) out.note = out.note ? `${out.note}\n${v}` : v;
     });
     return out;
   }
-  return splitLabeled(text);
+  return splitLabeled(cmd ? cmd.body : text, order[0][0]);
 }
 
-function splitLabeled(text) {
+function splitLabeled(text, first = 'name') {
   const out = {};
   const loose = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
     const line = raw.trim().replace(/^[-•*+]\s*/, '');
-    if (!line || /^\/taojob\b/i.test(line)) {
-      const rest = line.replace(/^\/taojob\b/i, '').trim();
-      if (rest) loose.push(rest);
-      continue;
-    }
+    if (!line) continue;
     const m = line.match(/^([^:：]{1,25})[:：]\s*(.*)$/);
     const key = m && LABEL_OF.get(fold(m[1]).replace(/\s+/g, ' '));
     if (key) out[key] = out[key] ? `${out[key]}\n${m[2]}` : m[2];
     else loose.push(line);
   }
-  if (!out.name && loose.length) out.name = loose.shift();
+  if (!out[first] && loose.length) out[first] = loose.shift();
   if (loose.length) out.note = [out.note, ...loose].filter(Boolean).join('\n');
   return out;
 }
@@ -149,101 +212,164 @@ function pickOne(state, q, label, err, field) {
   return null;
 }
 
+const money = (n) => Number(n).toLocaleString('vi-VN') + 'đ';
+const fmtDue = (d) => (d ? `${d.slice(11, 16)} ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '(chưa hẹn)');
+
+function pickFrom(list, value, label, err, field) {
+  const v = fold(value);
+  const hit = list.find((x) => fold(x) === v) || list.find((x) => fold(x).includes(v) || v.includes(fold(x)));
+  if (!hit) err(field, `${label} "${value}" không hợp lệ. Chọn: ${list.join(', ')}.`);
+  return hit;
+}
+
+// Khách hàng: tìm theo SĐT (không có thì tạo mới) hoặc theo đúng tên.
+function parseCustomer(custText, state, address, err) {
+  const PHONE = /(?:\+?84|0)[\d .\-]{8,13}\d/;
+  const phone = (custText.match(PHONE) || [])[0]?.replace(/\D/g, '').replace(/^84/, '0') || '';
+  const name = custText.replace(PHONE, '').replace(/^[\s,\-–:]+|[\s,\-–]+$/g, '').trim();
+  if (!custText) { err('customer', 'Thiếu Khách hàng (SĐT và tên).'); return undefined; }
+  if (phone) {
+    const found = (state.customers || []).filter((c) => String(c.phone || '').replace(/\D/g, '') === phone);
+    if (found.length) return { id: found[0].id, same: found.length };
+    return { create: { name: name || `Khách ${phone}`, phone, address } };
+  }
+  const found = (state.customers || []).filter((c) => fold(c.name) === fold(name));
+  if (found.length === 1) return { id: found[0].id, same: 1 };
+  err('customer', found.length > 1
+    ? `Có ${found.length} khách tên "${name}". Hãy ghi kèm SĐT.`
+    : `Không tìm thấy khách "${name}". Hãy ghi SĐT để tạo khách mới.`);
+  return undefined;
+}
+
+// Thông tin khách để người tạo xác nhận đúng khách.
+export function customerInfo(cust, state) {
+  if (!cust) return '';
+  if (cust.create) {
+    return `🆕 Khách mới: ${cust.create.name} · ${cust.create.phone}\n(Chưa có trong LTHNShop, bot sẽ tạo khách mới.)`;
+  }
+  const c = (state.customers || []).find((x) => x.id === cust.id) || { id: cust.id };
+  const lines = [`👤 ${c.id} ${c.name || ''}${c.phone ? ' · ' + c.phone : ''}`];
+  if (c.address) lines.push(`📍 ${c.address}`);
+  const past = [...(state.repairs || []), ...(state.jobs || [])]
+    .filter((x) => x.customer === c.id)
+    .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  if (past.length) {
+    const x = past[0];
+    const d = String(x.at || '');
+    lines.push(`🗂 ${past.length} phiếu trước, gần nhất ${x.id} ${x.device || x.name || ''}${d ? ` (${d.slice(8, 10)}/${d.slice(5, 7)})` : ''}`);
+  } else lines.push('🗂 Chưa có phiếu nào trước đây');
+  if (cust.same > 1) lines.push(`⚠️ Có ${cust.same} khách cùng SĐT này, bot chọn khách đầu tiên.`);
+  return lines.join('\n');
+}
+
 /**
- * Đọc tin nhắn → bản nháp job. Trả về { draft, errors }.
+ * Đọc tin nhắn → bản nháp. kind: 'tc' thi công, 'sc' phiếu sửa chữa, 'ol' việc online.
  * draft.customer: { id } (khách có sẵn) hoặc { create: {name, phone, address} } (khách mới).
  */
-export function parseJob(text, state, me, now = new Date(), { positional = false } = {}) {
-  const f = splitFields(text, { positional });
+export function parseJob(text, state, me, now = new Date(), { positional = false, kind = 'tc' } = {}) {
+  const f = splitFields(text, { positional, kind });
   const errors = [];
   const fieldErrors = {};
   const err = (field, msg) => { errors.push(msg); if (!fieldErrors[field]) fieldErrors[field] = msg; };
-  const draft = { name: (f.name || '').trim(), address: (f.address || '').trim() };
-  if (!draft.name) err('name', 'Thiếu Tên công việc.');
+  const get = (k) => (f[k] || '').trim();
+  const draft = { kind };
 
-  // Khách hàng: tìm theo SĐT, không có thì tạo mới
-  const custText = (f.customer || '').trim();
-  const phone = (custText.match(/(?:\+?84|0)[\d .\-]{8,13}\d/) || [])[0]?.replace(/\D/g, '').replace(/^84/, '0') || '';
-  const custName = custText.replace(/(?:\+?84|0)[\d .\-]{8,13}\d/, '').replace(/^[\s,\-–:]+|[\s,\-–]+$/g, '').trim();
-  if (!custText) err('customer', 'Thiếu Khách hàng (SĐT và tên).');
-  else if (phone) {
-    const found = (state.customers || []).filter((c) => String(c.phone || '').replace(/\D/g, '') === phone);
-    if (found.length) draft.customer = { id: found[0].id, label: `${found[0].id} ${found[0].name || ''} · ${found[0].phone}` };
-    else draft.customer = { create: { name: custName || `Khách ${phone}`, phone, address: draft.address }, label: `KHÁCH MỚI: ${custName || '(chưa có tên)'} · ${phone}` };
+  if (kind === 'sc') {
+    draft.device = get('device');
+    if (!draft.device) err('device', 'Thiếu Thiết bị / model.');
   } else {
-    const found = (state.customers || []).filter((c) => fold(c.name) === fold(custName));
-    if (found.length === 1) draft.customer = { id: found[0].id, label: `${found[0].id} ${found[0].name} · ${found[0].phone || ''}` };
-    else err('customer', found.length > 1
-      ? `Có ${found.length} khách tên "${custName}". Hãy ghi kèm SĐT.`
-      : `Không tìm thấy khách "${custName}". Hãy ghi SĐT để tạo khách mới.`);
+    draft.name = get('name');
+    if (!draft.name) err('name', 'Thiếu Tên công việc.');
   }
-  if (!draft.address && draft.customer?.id) {
-    const c = (state.customers || []).find((x) => x.id === draft.customer.id);
-    if (c?.address) draft.address = c.address;
-  }
-  if (!draft.address) err('address', 'Thiếu Địa chỉ thi công.');
+  if (kind === 'tc') draft.address = get('address');
+  draft.customer = parseCustomer(get('customer'), state, draft.address || '', err);
 
-  draft.type = JOB_TYPES[0];
-  if (f.type) {
-    const t = JOB_TYPES.find((x) => fold(x).includes(fold(f.type)) || fold(f.type).includes(fold(x)));
-    if (t) draft.type = t; else err('type', `Loại việc "${f.type}" không hợp lệ. Chọn: ${JOB_TYPES.join(', ')}.`);
+  if (kind === 'tc') {
+    if (!draft.address && draft.customer?.id) {
+      const c = (state.customers || []).find((x) => x.id === draft.customer.id);
+      if (c?.address) draft.address = c.address;
+    }
+    if (!draft.address) err('address', 'Thiếu Địa chỉ thi công.');
   }
-  draft.priority = 'Trung bình';
-  if (f.priority) {
-    const p = PRIORITIES.find((x) => fold(x) === fold(f.priority) || fold(f.priority).includes(fold(x)));
-    if (p) draft.priority = p; else err('priority', `Ưu tiên "${f.priority}" không hợp lệ. Chọn: ${PRIORITIES.join(', ')}.`);
+
+  if (kind === 'sc') {
+    draft.issue = get('issue');
+    if (!draft.issue) err('issue', 'Thiếu Lỗi khách báo.');
+    draft.type = REPAIR_TYPES[0];
+    if (f.type) {
+      if (/bao hanh/.test(fold(f.type))) err('type', 'Phiếu bảo hành cần chọn hồ sơ bảo hành, hãy tạo trên web. Ở đây chọn: Sửa tính phí hoặc Kiểm tra.');
+      else draft.type = pickFrom(REPAIR_TYPES, f.type, 'Loại phiếu', err, 'type') || draft.type;
+    }
+    for (const k of ['serial', 'condition', 'accessories']) draft[k] = get(k);
+  } else {
+    const types = kind === 'ol' ? ONLINE_TYPES : JOB_TYPES;
+    draft.type = kind === 'ol' ? 'Hỗ trợ từ xa' : JOB_TYPES[0];
+    if (f.type) draft.type = pickFrom(types, f.type, 'Loại việc', err, 'type') || draft.type;
+    draft.priority = 'Trung bình';
+    if (f.priority) draft.priority = pickFrom(PRIORITIES, f.priority, 'Ưu tiên', err, 'priority') || draft.priority;
+    if (kind === 'ol') draft.remoteChannel = get('remoteChannel');
   }
+
   draft.due = '';
   if (f.due) {
     const d = parseDue(f.due, now);
     if (d) draft.due = d; else err('due', `Không hiểu giờ hẹn "${f.due}". Ví dụ: 10/12 9h, mai 14h30.`);
   }
   draft.assignee = '';
+  const roleLabel = kind === 'sc' ? 'kỹ thuật viên' : kind === 'ol' ? 'phụ trách' : 'trưởng nhóm';
   if (f.assignee) {
-    const e = pickOne(state, f.assignee.trim(), 'trưởng nhóm', err, 'assignee');
+    const e = pickOne(state, f.assignee.trim(), roleLabel, err, 'assignee');
     if (e) { draft.assignee = e.id; draft.assigneeName = e.name; }
   }
-  draft.team = [];
-  if (f.team) {
-    for (const q of f.team.split(/[,;\n]| và /).map((x) => x.trim()).filter(Boolean)) {
-      const e = pickOne(state, q, 'hỗ trợ', err, 'team');
-      if (e && e.id !== draft.assignee && !draft.team.includes(e.id)) draft.team.push(e.id);
+
+  if (kind !== 'sc') {
+    draft.team = [];
+    if (f.team) {
+      for (const q of f.team.split(/[,;\n]| và /).map((x) => x.trim()).filter(Boolean)) {
+        const e = pickOne(state, q, 'hỗ trợ', err, 'team');
+        if (e && e.id !== draft.assignee && !draft.team.includes(e.id)) draft.team.push(e.id);
+      }
     }
+    draft.quote = 0; draft.quotePending = true;
+    if (f.quote) {
+      const n = parseMoney(f.quote);
+      if (Number.isFinite(n) && n >= 0) { draft.quote = n; draft.quotePending = false; }
+      else err('quote', `Không hiểu báo giá "${f.quote}". Ví dụ: 1.500.000 hoặc 1.5tr.`);
+    }
+    const managerRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']);
+    draft.jobManager = managerRoles.has(me.role) ? me.id : '';
   }
-  draft.quote = 0; draft.quotePending = true;
-  if (f.quote) {
-    const n = parseMoney(f.quote);
-    if (Number.isFinite(n) && n >= 0) { draft.quote = n; draft.quotePending = false; }
-    else err('quote', `Không hiểu báo giá "${f.quote}". Ví dụ: 1.500.000 hoặc 1.5tr.`);
-  }
-  const managerRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']);
-  draft.jobManager = managerRoles.has(me.role) ? me.id : '';
-  draft.note = [(f.note || '').trim(), `(Tạo qua Zalo Bot bởi ${me.name})`].filter(Boolean).join('\n');
+  draft.note = [get('note'), `(Tạo qua Zalo Bot bởi ${me.name})`].filter(Boolean).join('\n');
   draft.branch = state.branches?.[0]?.id || '';
   return { draft, errors, fieldErrors, fields: f };
 }
 
 export function previewJob(draft, state) {
   const name = (id) => (state.employees || []).find((e) => e.id === id)?.name || id;
-  const money = (n) => Number(n).toLocaleString('vi-VN') + 'đ';
-  const due = draft.due ? `${draft.due.slice(11, 16)} ${draft.due.slice(8, 10)}/${draft.due.slice(5, 7)}/${draft.due.slice(0, 4)}` : '(chưa hẹn)';
-  return [
-    '📝 Xác nhận tạo job:',
-    `Tên: ${draft.name}`,
-    `Khách: ${draft.customer?.label || ''}`,
-    `Địa chỉ: ${draft.address}`,
-    `Loại: ${draft.type} · Ưu tiên: ${draft.priority}`,
-    `Hẹn: ${due}`,
-    `Trưởng nhóm: ${draft.assignee ? name(draft.assignee) : '(chưa giao)'}`,
-    draft.team.length ? `Hỗ trợ: ${draft.team.map(name).join(', ')}` : '',
-    `Báo giá: ${draft.quotePending ? 'Chưa báo giá' : money(draft.quote)}`,
-    `Ghi chú: ${draft.note}`,
-    '',
-    'Nhắn OK để tạo, HỦY để bỏ, hoặc gửi lại /taojob với thông tin đã sửa.',
-  ].filter((x) => x !== '').join('\n').replace('\n\nNhắn', '\nNhắn');
+  const kind = draft.kind || 'tc';
+  const L = [`📝 Xác nhận tạo ${KINDS[kind].title}:`];
+  if (kind === 'sc') {
+    L.push(`Thiết bị: ${draft.device}${draft.serial ? ' · SN ' + draft.serial : ''}`, `Lỗi khách báo: ${draft.issue}`);
+  } else L.push(`Tên: ${draft.name}`);
+  L.push(customerInfo(draft.customer, state));
+  if (kind === 'tc') L.push(`Địa chỉ thi công: ${draft.address}`);
+  if (kind === 'ol') L.push(`Kênh hỗ trợ: ${draft.remoteChannel || '(chưa ghi)'}`);
+  if (kind === 'sc') {
+    L.push(`Loại phiếu: ${draft.type}`, `Kỹ thuật viên: ${draft.assignee ? name(draft.assignee) : '(chưa giao)'}`, `Hẹn trả: ${fmtDue(draft.due)}`);
+    if (draft.condition) L.push(`Ngoại quan: ${draft.condition}`);
+    if (draft.accessories) L.push(`Phụ kiện: ${draft.accessories}`);
+  } else {
+    L.push(`Loại: ${draft.type} · Ưu tiên: ${draft.priority}`, `Hẹn: ${fmtDue(draft.due)}`,
+      `${kind === 'ol' ? 'Phụ trách' : 'Trưởng nhóm'}: ${draft.assignee ? name(draft.assignee) : '(chưa giao)'}`);
+    if (draft.team.length) L.push(`Hỗ trợ: ${draft.team.map(name).join(', ')}`);
+    L.push(`Báo giá: ${draft.quotePending ? 'Chưa báo giá' : money(draft.quote)}`);
+  }
+  L.push(`Ghi chú: ${draft.note}`);
+  L.push(`Nhắn OK để tạo, HỦY để bỏ, hoặc gửi lại ${KINDS[kind].cmd} với thông tin đã sửa.`);
+  return L.filter(Boolean).join('\n');
 }
 
-// Gửi lên LTHNShop. Trả về mã job mới.
+// Gửi lên LTHNShop. Trả về mã phiếu mới.
 export async function createJob(lthn, draft) {
   let customer = draft.customer.id;
   if (!customer) {
@@ -251,16 +377,29 @@ export async function createJob(lthn, draft) {
     customer = c.id;
     if (!customer) throw new Error('Không tạo được khách hàng mới');
   }
-  const payload = {
-    collection: 'jobs',
-    name: draft.name, customer, address: draft.address,
-    type: draft.type, priority: draft.priority, due: draft.due,
-    assignee: draft.assignee, team: draft.team,
-    quote: draft.quotePending ? '' : draft.quote, quotePending: draft.quotePending,
-    jobManager: draft.jobManager, note: draft.note, jobGroupId: '', zaloImages: '',
-  };
+  const kind = draft.kind || 'tc';
+  let payload;
+  if (kind === 'sc') {
+    payload = {
+      collection: 'repairs', type: draft.type, customer,
+      device: draft.device, serial: draft.serial, issue: draft.issue,
+      assignee: draft.assignee, due: draft.due, pickup: '',
+      condition: draft.condition, accessories: draft.accessories, note: draft.note,
+    };
+  } else {
+    payload = {
+      collection: 'jobs',
+      name: draft.name, customer,
+      type: draft.type, priority: draft.priority, due: draft.due,
+      assignee: draft.assignee, team: draft.team,
+      quote: draft.quotePending ? '' : draft.quote, quotePending: draft.quotePending,
+      jobManager: draft.jobManager, note: draft.note,
+    };
+    if (kind === 'ol') Object.assign(payload, { workMode: 'online', remoteChannel: draft.remoteChannel || '' });
+    else Object.assign(payload, { address: draft.address, jobGroupId: '', zaloImages: '' });
+  }
   if (draft.branch) payload.branch = draft.branch;
   const r = await lthn.action('record', payload);
-  if (!r.id) throw new Error('LTHNShop không trả về mã job');
+  if (!r.id) throw new Error('LTHNShop không trả về mã phiếu');
   return { id: r.id, customer };
 }
