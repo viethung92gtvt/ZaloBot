@@ -15,6 +15,7 @@ export const HELP = [
   '/phieu SC0016 — chi tiết phiếu sửa chữa / công việc',
   '/khach 0912345678 — tra khách theo SĐT hoặc tên',
   '/ton tên sản phẩm — tồn kho và giá',
+  'chuacapnhat — việc chưa cập nhật quá 8 tiếng · nhomnhac — đặt nhóm nhận nhắc (quản lý, gõ trong nhóm)',
   '/nhanvien — danh sách nhân viên, mã NV, SĐT (thêm tên để lọc)',
   'capnhat SC0030 <nội dung> — cập nhật tình hình phiếu (bỏ nội dung để bot hỏi)',
   '/taojob — tạo công việc thi công mới (nhắn /taojob để xem mẫu)',
@@ -40,7 +41,7 @@ export function todayVN(now = new Date()) {
   return new Date(now.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
 }
 
-function index(state) {
+export function index(state) {
   const byId = (arr) => new Map((arr || []).map((x) => [x.id, x]));
   return { emp: byId(state.employees), cust: byId(state.customers) };
 }
@@ -50,8 +51,8 @@ const custName = (ix, id) => {
   return c ? `${c.name || id}${c.phone ? ' · ' + c.phone : ''}` : (id || '—');
 };
 
-const openJobs = (s) => (s.jobs || []).filter((j) => !JOB_DONE.has(j.status));
-const openRepairs = (s) => (s.repairs || []).filter((r) => !REPAIR_DONE.has(r.status));
+export const openJobs = (s) => (s.jobs || []).filter((j) => !JOB_DONE.has(j.status));
+export const openRepairs = (s) => (s.repairs || []).filter((r) => !REPAIR_DONE.has(r.status));
 const involves = (item, nv) => item.assignee === nv || item.jobManager === nv || (item.team || []).includes(nv);
 
 function lineJob(ix, j) {
@@ -113,16 +114,16 @@ function cmdHomNay(ctx) {
 }
 
 // Tên gọi ngắn: chữ cuối của họ tên (Mai Thành Đạt → Đạt)
-const shortName = (ix, id) => {
+export const shortName = (ix, id) => {
   const n = ix.emp.get(id)?.name;
   return n ? n.trim().split(/\s+/).pop() : (id || '');
 };
-const fmtTime = (s) => {
+export const fmtTime = (s) => {
   const t = String(s || '');
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t) ? `${t.slice(11, 16)} ${t.slice(8, 10)}/${t.slice(5, 7)}` : fmtDate(t);
 };
-const cut = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-function lastUpdate(x) {
+export const cut = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+export function lastUpdate(x) {
   const h = (x.history || []).filter((e) => e && e.at);
   return h.reduce((a, b) => (String(b.at) > String(a.at) ? b : a), h[0] || { at: x.at, by: x.by, status: x.status, note: '' });
 }

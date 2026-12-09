@@ -60,6 +60,16 @@ Vào 8h, 14h và 17h (giờ VN), bot gửi cho từng người đã liên kết:
 
 Đổi giờ: sửa biến `REMIND_HOURS` trên Render **và** dòng `cron` trong `.github/workflows/nhac-viec.yml` (giờ UTC = giờ VN − 7). Render gói Free ngủ khi không dùng, nên GitHub Actions gọi `/cron/remind` để đánh thức bot đúng giờ. Mỗi khung giờ chỉ gửi một lần, gọi thêm cũng không gửi lặp. Lưu ý GitHub tự tắt lịch chạy nếu kho không có thay đổi nào trong 60 ngày; khi đó vào tab Actions bấm bật lại. Mỗi tin nhắc tính vào hạn mức tin nhắn hằng tháng của bot.
 
+### Nhắc nhóm các việc chưa cập nhật
+
+Bot nhắn vào **một nhóm Zalo** danh sách việc thi công, online và máy sửa chữa đang mở mà **quá 8 tiếng chưa có cập nhật tình hình**, lúc 14h và 17h hằng ngày.
+
+1. Thêm bot vào nhóm Zalo của tiệm.
+2. Quản lý gõ trong nhóm: `@Bot Notification LaptopHN nhomnhac`. Bot trả lời "Đã đặt nhóm này…".
+3. Nếu chưa có `RENDER_API_KEY`, thêm biến `REMIND_GROUP_ID` (bot báo giá trị) trên Render để giữ sau khi khởi động lại.
+
+Lệnh: `chuacapnhat` xem ngay danh sách, `nhomnhac tat` tắt. Biến: `STALE_HOURS` (mặc định 8), `STALE_CHECK_HOURS` (mặc định `14,17`, phải nằm trong giờ cron của GitHub Actions).
+
 ## Triển khai trên Render (khoảng 15 phút)
 
 1. **Tạo tài khoản nhân viên cho bot trong LTHNShop**: tên "Zalo Bot", vai trò Quản lý (để đọc được toàn bộ phiếu). Ghi lại SĐT đăng nhập và mật khẩu.

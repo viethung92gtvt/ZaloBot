@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { ZaloBot } from './zalo.js';
 import { LthnClient } from './lthn.js';
 import { handle, todayVN, reminderFor, fold } from './commands.js';
+import { staleReport } from './stale.js';
 import { parseJob, previewJob, createJob, TEMPLATE, FIELD_ORDER } from './jobs.js';
 import { createLinking, renderPersist } from './linking.js';
 import { checkTarget, brief, noteFor, saveProgress, parseUpdate, isUpdateCmd } from './progress.js';
@@ -38,7 +39,7 @@ export function cleanText(text, names = BOT_NAMES) {
   return t;
 }
 
-export function createApp({ bot, lthn, secret, users, reminder = null, linking = null, log = console, now = () => new Date(),
+export function createApp({ bot, lthn, secret, users, reminder = null, linking = null, stale = null, log = console, now = () => new Date(),
   jobRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']) }) {
   // Tạo job: /taojob → xem trước → OK để tạo. Bản nháp giữ 15 phút cho từng người.
   const pending = new Map();
@@ -134,6 +135,33 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
     return null;
   }
 
+  // nhomnhac: đặt nhóm này làm nơi bot nhắc việc chưa cập nhật; chuacapnhat: xem ngay danh sách.
+  async function groupCmd(text, ctx, msg) {
+    const t = fold(text);
+    if (/^\/?(chua cap nhat|chuacapnhat|ccn)$/.test(t)) {
+      const h = stale?.staleHours ?? 8;
+      return staleReport(ctx.state, ctx.now, h) || `👍 Mọi việc đều đã được cập nhật trong ${h} tiếng qua.`;
+    }
+    const m = t.match(/^\/?nhom ?nhac\b\s*(.*)$/);
+    if (!m) return null;
+    if (!stale) return 'Chức năng nhắc nhóm chưa bật.';
+    if (!['Quản lý', 'Tổng quản', 'Chủ tiệm'].includes(ctx.me.role)) return 'Chỉ quản lý mới đặt được nhóm nhắc việc.';
+    const arg = m[1].trim();
+    if (/^(tat|off|huy|bo)$/.test(arg)) {
+      stale.group.id = '';
+      return 'Đã tắt nhắc việc chưa cập nhật trong nhóm.' + (await stale.save(''));
+    }
+    if (arg) {
+      const g = stale.group.id;
+      return g ? `Nhóm nhắc việc hiện tại: ${g}. Giờ kiểm tra: ${stale.hoursText()}.` : 'Chưa đặt nhóm nhắc việc. Vào nhóm và nhắn: @bot nhomnhac';
+    }
+    const chatId = msg.chat?.id;
+    if (!chatId || chatId === msg.from?.id || msg.chat?.chat_type === 'PRIVATE') return 'Hãy gõ lệnh này trong nhóm Zalo cần nhận nhắc việc (nhắc tên bot: @bot nhomnhac).';
+    stale.group.id = chatId;
+    return `✅ Đã đặt nhóm này nhận nhắc các việc chưa cập nhật quá ${stale.staleHours} tiếng, lúc ${stale.hoursText()} hằng ngày.` +
+      '\nXem ngay: chuacapnhat · Tắt: nhomnhac tat' + (await stale.save(chatId));
+  }
+
   async function processUpdate(update) {
     const msg = update?.message || update?.result?.message;
     if (!msg || typeof msg.text !== 'string') return;
@@ -155,7 +183,8 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
         if (!me) log.warn?.(`[bot] ${nv} được cấu hình nhưng không có trong LTHNShop`);
       }
       if (reply === undefined) {
-        reply = ctx.me && linking ? await linking.onAdmin(cleanText(msg.text), ctx.me, ctx.state) : null;
+        reply = ctx.me ? await groupCmd(cleanText(msg.text), ctx, msg) : null;
+        if (reply === null && ctx.me && linking) reply = await linking.onAdmin(cleanText(msg.text), ctx.me, ctx.state);
         if (reply === null && ctx.me) reply = await updateFlow(cleanText(msg.text), ctx, chatId);
         if (reply === null && ctx.me) reply = await jobFlow(cleanText(msg.text), ctx, chatId);
         if (reply === null) reply = handle(cleanText(msg.text), ctx);
@@ -177,6 +206,7 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end('{"ok":true}');
       reminder?.tick().catch(() => {});
+      stale?.tick().catch(() => {});
       return;
     }
     if (req.method !== 'POST' || req.url.split('?')[0] !== '/webhook') {
@@ -254,6 +284,45 @@ export function createReminder({ bot, lthn, users, hours, log = console, now = (
   return { tick, sendAll, sent };
 }
 
+// ===== Nhắc nhóm các việc chưa cập nhật =====
+// STALE_HOURS=8 (số tiếng không cập nhật), STALE_CHECK_HOURS="14,17" (giờ VN gửi vào nhóm),
+// REMIND_GROUP_ID = chat id của nhóm (đặt bằng lệnh "nhomnhac" trong nhóm).
+export function createStaleNotifier({ bot, lthn, groupId = '', checkHours, staleHours = 8, persist = null, log = console, now = () => new Date() }) {
+  const group = { id: groupId };
+  const sent = new Set();
+  let running = false;
+  const hoursText = () => checkHours.map((h) => h + 'h').join(', ') || '(chưa đặt giờ)';
+  async function save(value) {
+    if (!persist) return '\n⚠️ Chưa có RENDER_API_KEY nên cài đặt này mất khi bot khởi động lại. Thêm biến REMIND_GROUP_ID trên Render để giữ lâu dài' + (value ? `: ${value}` : '.');
+    try { await persist(value); return '\n(Đã lưu vào cấu hình Render.)'; } catch (e) { return `\n⚠️ Chưa lưu được vào Render: ${e.message}`; }
+  }
+  async function sendNow() {
+    if (!group.id) return false;
+    const data = await lthn.getState({ fresh: true });
+    const text = staleReport(data.state, now(), staleHours);
+    if (!text) return false;
+    await bot.sendText(group.id, text);
+    return true;
+  }
+  async function tick({ windowMinutes = 120 } = {}) {
+    if (!group.id) return { sent: false };
+    const slot = dueSlot(checkHours, now(), windowMinutes);
+    if (!slot || sent.has(slot) || running) return { slot, sent: false };
+    running = true;
+    sent.add(slot);
+    try {
+      const ok = await sendNow();
+      log.info?.(`[nhắc nhóm] khung ${slot}: ${ok ? 'đã gửi' : 'không có việc trễ cập nhật'}`);
+      return { slot, sent: ok };
+    } catch (e) {
+      sent.delete(slot);
+      log.error?.('[nhắc nhóm] lỗi:', e.message);
+      return { slot, sent: false, error: e.message };
+    } finally { running = false; }
+  }
+  return { group, tick, sendNow, save, staleHours, hoursText, sent };
+}
+
 function env(name, required = true) {
   const v = process.env[name];
   if (required && !v) { console.error(`Thiếu biến môi trường ${name}`); process.exit(1); }
@@ -287,7 +356,18 @@ async function main() {
   const persist = renderPersist({ apiKey: process.env.RENDER_API_KEY, serviceId: process.env.RENDER_SERVICE_ID });
   const linking = createLinking({ bot, users, persist });
   if (!process.env.RENDER_API_KEY) console.log('Chưa có RENDER_API_KEY: lệnh /gan chỉ có hiệu lực tới lần khởi động lại');
-  const { server } = createApp({ bot, lthn, secret, users, reminder, linking, jobRoles });
+  const stale = createStaleNotifier({
+    bot, lthn,
+    groupId: process.env.REMIND_GROUP_ID || '',
+    checkHours: parseHours(process.env.STALE_CHECK_HOURS ?? '14,17'),
+    staleHours: Number(process.env.STALE_HOURS || 8),
+    persist: process.env.RENDER_API_KEY
+      ? renderPersist({ apiKey: process.env.RENDER_API_KEY, serviceId: process.env.RENDER_SERVICE_ID, key: 'REMIND_GROUP_ID' })
+      : null,
+  });
+  console.log(stale.group.id ? `Nhắc nhóm việc chưa cập nhật lúc ${stale.hoursText()}` : 'Chưa đặt nhóm nhắc việc (gõ "nhomnhac" trong nhóm)');
+  setInterval(() => stale.tick({ windowMinutes: 15 }), 60e3);
+  const { server } = createApp({ bot, lthn, secret, users, reminder, linking, stale, jobRoles });
   const port = Number(process.env.PORT || 3000);
   server.listen(port, () => console.log(`Zalo Bot LTHNShop lắng nghe cổng ${port}, ${users.size} người dùng đã liên kết`));
   if (hours.length) {

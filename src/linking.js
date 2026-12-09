@@ -137,10 +137,10 @@ export function createLinking({ bot, users, persist, log = console, now = () => 
 }
 
 // Lưu ZALO_USERS vào cấu hình dịch vụ Render (không khởi động lại dịch vụ).
-export function renderPersist({ apiKey, serviceId, fetchImpl = fetch }) {
+export function renderPersist({ apiKey, serviceId, fetchImpl = fetch, key = 'ZALO_USERS' }) {
   return async (value) => {
     if (!apiKey || !serviceId) return false;
-    const res = await fetchImpl(`https://api.render.com/v1/services/${serviceId}/env-vars/ZALO_USERS`, {
+    const res = await fetchImpl(`https://api.render.com/v1/services/${serviceId}/env-vars/${key}`, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ value }),
