@@ -3,7 +3,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { ZaloBot } from './zalo.js';
 import { LthnClient } from './lthn.js';
-import { handle, todayVN } from './commands.js';
+import { handle, todayVN, reminderFor } from './commands.js';
 
 // ZALO_USERS="zaloId1:NV0005,zaloId2:NV0012"
 export function parseUserMap(s) {
@@ -29,7 +29,7 @@ export function cleanText(text) {
   return t;
 }
 
-export function createApp({ bot, lthn, secret, users, log = console, now = () => new Date() }) {
+export function createApp({ bot, lthn, secret, users, reminder = null, log = console, now = () => new Date() }) {
   async function processUpdate(update) {
     const msg = update?.message || update?.result?.message;
     if (!msg || typeof msg.text !== 'string') return;
@@ -61,6 +61,12 @@ export function createApp({ bot, lthn, secret, users, log = console, now = () =>
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('LTHNShop Zalo Bot đang chạy');
     }
+    if (req.url.split('?')[0] === '/cron/remind') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{"ok":true}');
+      reminder?.tick().catch(() => {});
+      return;
+    }
     if (req.method !== 'POST' || req.url.split('?')[0] !== '/webhook') {
       res.writeHead(404); return res.end();
     }
@@ -84,26 +90,52 @@ export function createApp({ bot, lthn, secret, users, log = console, now = () =>
   return { server, processUpdate };
 }
 
-// Gửi danh sách việc mỗi sáng cho từng người đã liên kết (tùy chọn).
-export function startMorningDigest({ bot, lthn, users, hour, log = console }) {
-  let lastDay = '';
-  const tick = async () => {
-    const now = new Date();
-    const vnHour = (now.getUTCHours() + 7) % 24;
-    const today = todayVN(now);
-    if (vnHour !== hour || lastDay === today) return;
-    lastDay = today;
+// ===== Nhắc việc tự động =====
+// REMIND_HOURS="8,14,17" (giờ Việt Nam). Mỗi khung giờ chỉ gửi 1 lần.
+// Render gói Free ngủ khi không có truy cập, nên ngoài bộ hẹn giờ nội bộ còn có
+// endpoint /cron/remind để GitHub Actions gọi đánh thức đúng giờ.
+// Gọi endpoint ngoài giờ hẹn hoặc gọi lại lần 2 sẽ không gửi gì (chống spam).
+export function parseHours(s) {
+  return [...new Set(String(s || '').split(/[,; ]+/).map(Number).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b);
+}
+
+export function dueSlot(hours, now = new Date(), windowHours = 2) {
+  const vnHour = (now.getUTCHours() + 7) % 24;
+  const h = [...hours].reverse().find((x) => x <= vnHour && vnHour - x < windowHours);
+  return h === undefined ? null : `${todayVN(now)}@${h}`;
+}
+
+export function createReminder({ bot, lthn, users, hours, log = console, now = () => new Date() }) {
+  const sent = new Set();
+  let running = false;
+  async function sendAll() {
+    const data = await lthn.getState({ fresh: true });
+    let count = 0;
+    for (const [zaloId, nv] of users) {
+      const me = (data.state.employees || []).find((e) => e.id === nv);
+      if (!me || (me.status && me.status !== 'Đang hoạt động')) continue;
+      const text = reminderFor(data.state, me, now());
+      if (!text) continue;
+      try { await bot.sendText(zaloId, text); count++; } catch (e) { log.warn?.(`[nhắc việc] ${nv}: ${e.message}`); }
+    }
+    return count;
+  }
+  async function tick() {
+    const slot = dueSlot(hours, now());
+    if (!slot || sent.has(slot) || running) return { slot, sent: false };
+    running = true;
+    sent.add(slot);
     try {
-      const data = await lthn.getState({ fresh: true });
-      for (const [zaloId, nv] of users) {
-        const me = data.state.employees.find((e) => e.id === nv);
-        if (!me) continue;
-        const text = `☀️ Chào buổi sáng ${me.name}!\n` + handle('/viec', { zaloId, me, state: data.state, now });
-        await bot.sendText(zaloId, text).catch((e) => log.warn?.(`[digest] ${nv}: ${e.message}`));
-      }
-    } catch (e) { log.error?.('[digest]', e.message); }
-  };
-  return setInterval(tick, 60e3);
+      const n = await sendAll();
+      log.info?.(`[nhắc việc] khung ${slot}: đã gửi ${n} tin`);
+      return { slot, sent: true, count: n };
+    } catch (e) {
+      sent.delete(slot);
+      log.error?.('[nhắc việc] lỗi:', e.message);
+      return { slot, sent: false, error: e.message };
+    } finally { running = false; }
+  }
+  return { tick, sendAll, sent };
 }
 
 function env(name, required = true) {
@@ -133,10 +165,15 @@ async function main() {
     ttlSeconds: Number(process.env.STATE_TTL_SECONDS || 60),
   });
   const users = parseUserMap(process.env.ZALO_USERS);
-  const { server } = createApp({ bot, lthn, secret, users });
+  const hours = parseHours(process.env.REMIND_HOURS ?? '8,14,17');
+  const reminder = createReminder({ bot, lthn, users, hours });
+  const { server } = createApp({ bot, lthn, secret, users, reminder });
   const port = Number(process.env.PORT || 3000);
   server.listen(port, () => console.log(`Zalo Bot LTHNShop lắng nghe cổng ${port}, ${users.size} người dùng đã liên kết`));
-  if (process.env.MORNING_HOUR) startMorningDigest({ bot, lthn, users, hour: Number(process.env.MORNING_HOUR) });
+  if (hours.length) {
+    console.log(`Nhắc việc lúc ${hours.map((h) => h + 'h').join(', ')} (giờ VN)`);
+    setInterval(() => reminder.tick(), 60e3);
+  }
   lthn.getState().then(() => console.log('Đã kết nối LTHNShop')).catch((e) => console.error(e.message));
 
   // Tự đăng ký Webhook khi khởi động (Render cấp sẵn RENDER_EXTERNAL_URL).

@@ -1,0 +1,19 @@
+# Đánh thức bot trên Render để gửi nhắc việc đúng giờ (Render gói Free ngủ khi không dùng).
+# Giờ trong cron là UTC: 01:00 UTC = 8h, 07:00 UTC = 14h, 10:00 UTC = 17h giờ Việt Nam.
+# Đổi giờ: sửa cả dòng cron dưới đây và biến REMIND_HOURS trên Render.
+name: Nhắc việc
+on:
+  schedule:
+    - cron: '0 1,7,10 * * *'
+  workflow_dispatch:
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Gọi bot
+        run: |
+          for i in 1 2 3; do
+            curl -fsS --max-time 120 https://lthnshop-zalobot.onrender.com/cron/remind && exit 0
+            sleep 20
+          done
+          exit 1

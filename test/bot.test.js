@@ -127,3 +127,50 @@ test('webhook: kiểm tra secret, trả lời đúng chat', async () => {
   assert.equal(sent[0].chat, 'u12');
   assert.match(sent[0].text, /SC0016/);
 });
+
+import { reminderFor } from '../src/commands.js';
+import { parseHours, dueSlot, createReminder } from '../src/server.js';
+
+test('nhắc việc: quá hạn, hôm nay, việc khác', () => {
+  const kt = state.employees[1];
+  const r = reminderFor(state, kt, NOW);
+  assert.match(r, /Quá hạn \(1\)/); assert.match(r, /SC0016/);
+  assert.match(r, /Đến hạn hôm nay \(1\)/); assert.match(r, /DV0071/);
+});
+
+test('nhắc việc: quản lý thấy việc quá hạn của người khác', () => {
+  const ql = state.employees[0];
+  const r = reminderFor(state, ql, NOW);
+  assert.match(r, /nhân viên khác \(1\)/); assert.match(r, /SC0016.*Kỹ Thuật B/);
+});
+
+test('nhắc việc: không có gì thì không gửi', () => {
+  const empty = { ...state, repairs: [], jobs: [] };
+  assert.equal(reminderFor(empty, state.employees[1], NOW), '');
+});
+
+test('khung giờ nhắc', () => {
+  assert.deepEqual(parseHours('17, 8,14,99'), [8, 14, 17]);
+  // NOW = 10h VN -> khung 9h còn trong cửa sổ 2 tiếng
+  assert.equal(dueSlot([9, 14, 17], NOW), '2026-12-09@9');
+  assert.equal(dueSlot([8], NOW), null, 'quá 2 tiếng thì bỏ');
+  assert.equal(dueSlot([14, 17], NOW), null);
+  assert.equal(dueSlot([7], NOW), null);
+});
+
+test('mỗi khung giờ chỉ gửi một lần, bỏ qua người ngừng hoạt động', async () => {
+  const sent = [];
+  const bot = { sendText: async (id, t) => sent.push(id) };
+  const lthn = { getState: async () => ({ state }) };
+  const users = parseUserMap('u12:NV0012,u5:NV0005,u20:NV0020');
+  const rem = createReminder({ bot, lthn, users, hours: [9], log: {}, now: () => NOW });
+  const a = await rem.tick();
+  const b = await rem.tick();
+  assert.equal(a.sent, true); assert.equal(a.count, 2);
+  assert.equal(b.sent, false);
+  assert.deepEqual(sent.sort(), ['u12', 'u5']);
+});
+
+test('/nhac theo yêu cầu', () => {
+  assert.match(handle('/nhac', ctx('NV0012')), /Nhắc việc/);
+});

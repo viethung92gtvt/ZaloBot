@@ -11,6 +11,7 @@ export const HELP = [
   '/viec NV0012 — việc của nhân viên khác (quản lý)',
   '/homnay — việc đến hạn hôm nay và quá hạn',
   '/tongquan — số việc đang xử lý theo trạng thái',
+  '/nhac — xem ngay bản nhắc việc chưa hoàn thành',
   '/phieu SC0016 — chi tiết phiếu sửa chữa / công việc',
   '/khach 0912345678 — tra khách theo SĐT hoặc tên',
   '/ton tên sản phẩm — tồn kho và giá',
@@ -187,7 +188,43 @@ function cmdTon(ctx, arg) {
   return out.join('\n');
 }
 
+// Tin nhắc việc chưa hoàn thành cho một nhân viên. Trả về '' nếu không có gì cần nhắc.
+export function reminderFor(state, me, now = new Date()) {
+  const ix = index(state);
+  const today = todayVN(now);
+  const mineR = openRepairs(state).filter((r) => involves(r, me.id));
+  const mineJ = openJobs(state).filter((j) => involves(j, me.id));
+  const all = [...mineR.map((x) => ['r', x]), ...mineJ.map((x) => ['j', x])];
+  const line = ([k, x]) => (k === 'r' ? lineRepair(ix, x) : lineJob(ix, x));
+  const overdue = all.filter(([, x]) => day(x.due) && day(x.due) < today);
+  const dueToday = all.filter(([, x]) => day(x.due) === today);
+  const others = all.length - overdue.length - dueToday.length;
+  const out = [];
+  if (overdue.length) out.push(`⚠️ Quá hạn (${overdue.length}):`, ...overdue.map(line));
+  if (dueToday.length) out.push(`📅 Đến hạn hôm nay (${dueToday.length}):`, ...dueToday.map(line));
+  if (others > 0) out.push(`📌 Còn ${others} việc đang mở khác. Nhắn /viec để xem chi tiết.`);
+
+  if (MANAGER_ROLES.has(me.role)) {
+    const shop = [...openRepairs(state).map((x) => ['r', x]), ...openJobs(state).map((x) => ['j', x])]
+      .filter(([, x]) => day(x.due) && day(x.due) < today && !involves(x, me.id));
+    if (shop.length) {
+      out.push(`\n🏪 Việc quá hạn của nhân viên khác (${shop.length}):`);
+      for (const [k, x] of shop.slice(0, 15)) {
+        out.push(`• ${x.id} ${k === 'r' ? (x.device || '') : (x.name || x.type || '')} — ${x.status} · hạn ${fmtDate(x.due)} · ${empName(ix, x.assignee)}`);
+      }
+      if (shop.length > 15) out.push(`… và ${shop.length - 15} việc khác. Nhắn /homnay để xem tất cả.`);
+    }
+  }
+  if (!out.length) return '';
+  return [`🔔 Nhắc việc chưa hoàn thành — ${me.name}`, ...out].join('\n');
+}
+
+function cmdNhac(ctx) {
+  return reminderFor(ctx.state, ctx.me, ctx.now) || 'Bạn không có việc nào chưa hoàn thành. 👍';
+}
+
 const COMMANDS = {
+  nhac: cmdNhac,
   viec: cmdViec, homnay: cmdHomNay, tongquan: cmdTongQuan,
   phieu: cmdPhieu, khach: cmdKhach, ton: cmdTon,
 };

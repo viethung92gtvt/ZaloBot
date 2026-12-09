@@ -13,11 +13,19 @@ Máy chủ nhỏ (Node.js, không cần thư viện ngoài) nhận tin nhắn t�
 | `/phieu SC0016` hoặc nhắn `SC0016` | Chi tiết phiếu, khách, người phụ trách, 3 bước lịch sử gần nhất |
 | `/khach 0912345678` hoặc nhắn SĐT | Thông tin khách và các phiếu gần nhất |
 | `/ton ram 16gb` | Tồn kho và giá (không dấu cũng tìm được) |
+| `/nhac` | Xem ngay bản nhắc việc chưa hoàn thành |
 | `/id` | Hiện Zalo ID để quản lý cấp quyền |
 
 Người chưa được liên kết chỉ nhận lời chào kèm Zalo ID của họ, không xem được dữ liệu. Nhân viên "Ngừng hoạt động" bị chặn.
 
-Tùy chọn: đặt `MORNING_HOUR=7` để bot gửi danh sách việc cho từng người lúc 7 giờ sáng (mỗi tin tính vào hạn mức tin nhắn hằng tháng của bot).
+## Tự động nhắc việc chưa hoàn thành
+
+Vào 8h, 14h và 17h (giờ VN), bot gửi cho từng người đã liên kết:
+- Việc **quá hạn** và việc **đến hạn hôm nay** của họ (phiếu sửa chữa và công việc thi công), kèm số việc đang mở khác.
+- Quản lý, Tổng quản, Chủ tiệm nhận thêm danh sách việc quá hạn của nhân viên khác.
+- Ai không còn việc chưa hoàn thành thì không nhận tin.
+
+Đổi giờ: sửa biến `REMIND_HOURS` trên Render **và** dòng `cron` trong `.github/workflows/nhac-viec.yml` (giờ UTC = giờ VN − 7). Render gói Free ngủ khi không dùng, nên GitHub Actions gọi `/cron/remind` để đánh thức bot đúng giờ. Mỗi khung giờ chỉ gửi một lần, gọi thêm cũng không gửi lặp. Lưu ý GitHub tự tắt lịch chạy nếu kho không có thay đổi nào trong 60 ngày; khi đó vào tab Actions bấm bật lại. Mỗi tin nhắc tính vào hạn mức tin nhắn hằng tháng của bot.
 
 ## Triển khai trên Render (khoảng 15 phút)
 
