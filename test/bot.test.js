@@ -82,7 +82,7 @@ test('/tongquan: từng job gọn + cập nhật mới nhất', () => {
   assert.match(r, /Thi công \/ dịch vụ: 1 \(Đang làm 1\)/);
   assert.match(r, /• DV0071 Cài Win tại nhà · Đang làm · A · hạn 09\/12/);
   assert.match(r, /Sửa chữa tại cửa hàng: 1 \(Đang sửa 1\)/);
-  assert.match(r, /• SC0016 X1 Carbon · Đang sửa · B · hạn 08\/12\n  ↳ 09:00 07\/12 A: Đã nhận máy: Tạo hồ sơ/);
+  assert.match(r, /• SC0016 X1 Carbon · Đang sửa · B · hạn 08\/12\n  👤 Nguyễn Văn Định · 0912345678\n  ↳ 09:00 07\/12 A: Đã nhận máy: Tạo hồ sơ/);
   assert.doesNotMatch(r, /SC0001|DV0001/);
 });
 

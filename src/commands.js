@@ -131,7 +131,10 @@ function compactLine(ix, x, kind) {
   const due = fmtDate(x.due);
   const u = lastUpdate(x);
   const upd = [u.status && u.status !== x.status ? u.status : '', u.note].filter(Boolean).join(': ');
+  const c = ix.cust.get(x.customer);
+  const cust = c ? [c.name, c.phone].filter(Boolean).join(' · ') : (x.customer || '');
   return `• ${x.id} ${cut(what, 32)} · ${x.status}${x.assignee ? ' · ' + shortName(ix, x.assignee) : ''}${due ? ' · hạn ' + due : ''}` +
+    (cust ? `\n  👤 ${cut(cust, 50)}` : '') +
     `\n  ↳ ${fmtTime(u.at)}${u.by ? ' ' + shortName(ix, u.by) : ''}${upd ? ': ' + cut(upd, 60) : ''}`;
 }
 

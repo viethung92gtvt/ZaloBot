@@ -9,7 +9,7 @@ Máy chủ nhỏ (Node.js, không cần thư viện ngoài) nhận tin nhắn t�
 | `/viec` | Phiếu sửa chữa và công việc thi công đang mở của tôi |
 | `/viec NV0012` | Việc của nhân viên khác (chỉ Quản lý, Tổng quản, Chủ tiệm) |
 | `/homnay` | Việc đến hạn hôm nay và quá hạn (quản lý thấy toàn cửa hàng) |
-| `/tongquan` | Mọi job và phiếu sửa đang mở, mỗi việc 2 dòng: mã, tên, trạng thái, người phụ trách, hạn + cập nhật mới nhất (giờ, người, nội dung); việc mới cập nhật lên trước |
+| `/tongquan` | Mọi job và phiếu sửa đang mở, mỗi việc 3 dòng: mã, tên, trạng thái, người phụ trách, hạn; khách hàng (tên, SĐT); cập nhật mới nhất (giờ, người, nội dung); việc mới cập nhật lên trước |
 | `/phieu SC0016` hoặc nhắn `SC0016` | Chi tiết phiếu, khách, người phụ trách, 3 bước lịch sử gần nhất |
 | `/khach 0912345678` hoặc nhắn SĐT | Thông tin khách và các phiếu gần nhất |
 | `/ton ram 16gb` | Tồn kho và giá (không dấu cũng tìm được) |
