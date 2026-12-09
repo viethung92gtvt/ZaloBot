@@ -4,7 +4,7 @@ export const MAX_TEXT = 2000;
 
 export class ZaloBot {
   constructor({ token, fetchImpl = fetch, log = console }) {
-    this.token = token;
+    this.token = String(token || '').trim().replace(/^bot/i, '');
     this.fetch = fetchImpl;
     this.log = log;
   }

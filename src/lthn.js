@@ -16,10 +16,15 @@ export class LthnClient {
     this.inflight = null;
   }
 
+  // Website kiểm tra nguồn gửi request (chống CSRF), nên gửi kèm Origin/Referer như trình duyệt.
+  originHeaders() {
+    return { Origin: this.baseUrl, Referer: this.baseUrl + '/', 'User-Agent': 'Mozilla/5.0 (LTHNShop Zalo Bot)' };
+  }
+
   async login() {
     const res = await this.fetch(`${this.baseUrl}/api/staff/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...this.originHeaders() },
       body: JSON.stringify({ username: this.username, phone: this.username, password: this.password }),
     });
     if (!res.ok) {
@@ -38,7 +43,7 @@ export class LthnClient {
   async fetchState(retry = true) {
     if (!this.cookie) await this.login();
     const res = await this.fetch(`${this.baseUrl}/api/state`, {
-      headers: { Cookie: this.cookie, Accept: 'application/json' },
+      headers: { Cookie: this.cookie, Accept: 'application/json', ...this.originHeaders() },
       cache: 'no-store',
     });
     let body = null;

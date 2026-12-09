@@ -143,7 +143,10 @@ async function main() {
   const publicUrl = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
   if (publicUrl && process.env.AUTO_SET_WEBHOOK !== 'false') {
     const url = publicUrl.replace(/\/+$/, '') + '/webhook';
-    bot.setWebhook(url, secret)
+    bot.getMe()
+      .then((me) => console.log(`Token hợp lệ, bot: ${me?.account_name || me?.id}`))
+      .catch((e) => console.error('Kiểm tra token (getMe) lỗi:', e.message))
+      .then(() => bot.setWebhook(url, secret))
       .then((r) => console.log(`Đã đăng ký Webhook ${url}`, JSON.stringify(r?.verification || r || {})))
       .catch((e) => console.error('Đăng ký Webhook lỗi:', e.message));
   }
