@@ -79,7 +79,8 @@ test('/ton bỏ hàng ngừng kinh doanh', () => {
 
 test('/tongquan: từng job gọn + cập nhật mới nhất', () => {
   const r = handle('tongquan', ctx('NV0005'));
-  assert.match(r, /Thi công \/ dịch vụ: 1 \(Đang làm 1\)/);
+  assert.match(r, /Thi công tại nhà khách: 1 \(Đang làm 1\)/);
+  assert.match(r, /Công việc online: 0/);
   assert.match(r, /• DV0071 Cài Win tại nhà · Đang làm · A · hạn 09\/12/);
   assert.match(r, /Sửa chữa tại cửa hàng: 1 \(Đang sửa 1\)/);
   assert.match(r, /• SC0016 X1 Carbon · Đang sửa · B · hạn 08\/12\n  👤 Nguyễn Văn Định · 0912345678\n  ↳ 09:00 07\/12 A: Đã nhận máy: Tạo hồ sơ/);
@@ -200,4 +201,16 @@ test('/nhanvien: danh sách, lọc, ẩn người đã nghỉ', () => {
   assert.doesNotMatch(r, /NV0020|qLongAdminId/);
   assert.match(handle('nhanvien ky thuat', c), /: 1\n• NV0012/);
   assert.match(handle('/nv tat ca', c), /NV0020.*\n.*Ngừng hoạt động/);
+});
+
+test('tongquan lọc thicong / suachua / online', () => {
+  const st = { ...state, jobs: [...state.jobs, { id: 'OL0020', name: 'Cài Office', status: 'Đang làm', workMode: 'online', customer: 'KH0001', assignee: 'NV0012' }] };
+  const c = { state: st, zaloId: 'z', me: st.employees[0], now: NOW };
+  const tc = handle('tongquan thicong', c);
+  assert.match(tc, /DV0071/); assert.doesNotMatch(tc, /OL0020|SC0016|Lọc:/);
+  const ol = handle('tongquan online', c);
+  assert.match(ol, /Công việc online: 1[\s\S]*OL0020 Cài Office/); assert.doesNotMatch(ol, /DV0071|SC0016/);
+  const sc = handle('/tongquan sửa chữa', c);
+  assert.match(sc, /SC0016/); assert.doesNotMatch(sc, /DV0071|OL0020/);
+  assert.match(handle('tongquan abc', c), /Dùng: tongquan/);
 });

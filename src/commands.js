@@ -138,9 +138,14 @@ function compactLine(ix, x, kind) {
     `\n  ↳ ${fmtTime(u.at)}${u.by ? ' ' + shortName(ix, u.by) : ''}${upd ? ': ' + cut(upd, 60) : ''}`;
 }
 
-function cmdTongQuan(ctx) {
+const isOnline = (j) => j.workMode === 'online' || /^OL/i.test(String(j.id));
+
+function cmdTongQuan(ctx, arg = '') {
   const { state } = ctx;
   const ix = index(state);
+  const q = fold(arg).replace(/\s+/g, '');
+  const want = /^(thicong|tc|dichvu)/.test(q) ? 'tc' : /^(suachua|sc|sua|may)/.test(q) ? 'sc' : /^(online|ol|onl)/.test(q) ? 'ol' : q ? '?' : '';
+  if (want === '?') return 'Dùng: tongquan, tongquan thicong, tongquan suachua, tongquan online';
   const byUpdate = (a, b) => String(lastUpdate(b).at).localeCompare(String(lastUpdate(a).at));
   const count = (arr) => {
     const m = new Map();
@@ -148,12 +153,17 @@ function cmdTongQuan(ctx) {
     return [...m].map(([k, v]) => `${k} ${v}`).join(' · ') || 'không có';
   };
   const jobs = openJobs(state).sort(byUpdate);
-  const reps = openRepairs(state).sort(byUpdate);
-  const out = [`📊 TỔNG QUAN (mới cập nhật lên trước)`];
-  out.push(`\n🛠 Thi công / dịch vụ: ${jobs.length} (${count(jobs)})`);
-  for (const j of jobs) out.push(compactLine(ix, j, 'j'));
-  out.push(`\n💻 Sửa chữa tại cửa hàng: ${reps.length} (${count(reps)})`);
-  for (const r of reps) out.push(compactLine(ix, r, 'r'));
+  const sections = [
+    ['tc', '🛠 Thi công tại nhà khách', jobs.filter((j) => !isOnline(j)), 'j'],
+    ['ol', '🌐 Công việc online', jobs.filter(isOnline), 'j'],
+    ['sc', '💻 Sửa chữa tại cửa hàng', openRepairs(state).sort(byUpdate), 'r'],
+  ].filter(([k]) => !want || k === want);
+  const out = [`📊 TỔNG QUAN${want ? '' : ' (mới cập nhật lên trước)'}`];
+  for (const [, title, list, kind] of sections) {
+    out.push(`\n${title}: ${list.length} (${count(list)})`);
+    for (const x of list) out.push(compactLine(ix, x, kind));
+  }
+  if (!want) out.push('\nLọc: tongquan thicong · tongquan suachua · tongquan online');
   return out.join('\n');
 }
 
