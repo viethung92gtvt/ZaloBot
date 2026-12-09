@@ -111,19 +111,47 @@ function cmdHomNay(ctx) {
   return out.join('\n');
 }
 
+// Tên gọi ngắn: chữ cuối của họ tên (Mai Thành Đạt → Đạt)
+const shortName = (ix, id) => {
+  const n = ix.emp.get(id)?.name;
+  return n ? n.trim().split(/\s+/).pop() : (id || '');
+};
+const fmtTime = (s) => {
+  const t = String(s || '');
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t) ? `${t.slice(11, 16)} ${t.slice(8, 10)}/${t.slice(5, 7)}` : fmtDate(t);
+};
+const cut = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+function lastUpdate(x) {
+  const h = (x.history || []).filter((e) => e && e.at);
+  return h.reduce((a, b) => (String(b.at) > String(a.at) ? b : a), h[0] || { at: x.at, by: x.by, status: x.status, note: '' });
+}
+
+function compactLine(ix, x, kind) {
+  const what = kind === 'r' ? (x.device || x.issue || '') : (x.name || x.type || '');
+  const due = fmtDate(x.due);
+  const u = lastUpdate(x);
+  const upd = [u.status && u.status !== x.status ? u.status : '', u.note].filter(Boolean).join(': ');
+  return `• ${x.id} ${cut(what, 32)} · ${x.status}${x.assignee ? ' · ' + shortName(ix, x.assignee) : ''}${due ? ' · hạn ' + due : ''}` +
+    `\n  ↳ ${fmtTime(u.at)}${u.by ? ' ' + shortName(ix, u.by) : ''}${upd ? ': ' + cut(upd, 60) : ''}`;
+}
+
 function cmdTongQuan(ctx) {
   const { state } = ctx;
+  const ix = index(state);
+  const byUpdate = (a, b) => String(lastUpdate(b).at).localeCompare(String(lastUpdate(a).at));
   const count = (arr) => {
     const m = new Map();
     for (const x of arr) m.set(x.status, (m.get(x.status) || 0) + 1);
-    return [...m].map(([k, v]) => `  ${k}: ${v}`).join('\n') || '  (không có)';
+    return [...m].map(([k, v]) => `${k} ${v}`).join(' · ') || 'không có';
   };
-  const reps = openRepairs(state);
-  const jobs = openJobs(state);
-  return [
-    `Sửa chữa tại cửa hàng đang mở: ${reps.length}`, count(reps),
-    `Thi công / dịch vụ đang mở: ${jobs.length}`, count(jobs),
-  ].join('\n');
+  const jobs = openJobs(state).sort(byUpdate);
+  const reps = openRepairs(state).sort(byUpdate);
+  const out = [`📊 TỔNG QUAN (mới cập nhật lên trước)`];
+  out.push(`\n🛠 Thi công / dịch vụ: ${jobs.length} (${count(jobs)})`);
+  for (const j of jobs) out.push(compactLine(ix, j, 'j'));
+  out.push(`\n💻 Sửa chữa tại cửa hàng: ${reps.length} (${count(reps)})`);
+  for (const r of reps) out.push(compactLine(ix, r, 'r'));
+  return out.join('\n');
 }
 
 function cmdPhieu(ctx, arg) {
