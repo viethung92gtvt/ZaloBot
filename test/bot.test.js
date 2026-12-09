@@ -174,3 +174,10 @@ test('mỗi khung giờ chỉ gửi một lần, bỏ qua người ngừng hoạ
 test('/nhac theo yêu cầu', () => {
   assert.match(handle('/nhac', ctx('NV0012')), /Nhắc việc/);
 });
+
+test('lệnh không cần dấu / và /viec theo tên', () => {
+  assert.equal(parse('tongquan').cmd, 'tongquan');
+  assert.equal(parse('Hôm nay').cmd, '');
+  assert.match(handle('/viec ky thuat', ctx('NV0005')), /Việc của Kỹ Thuật B/);
+  assert.match(handle('viec khongcoai', ctx('NV0005')), /Không tìm thấy nhân viên/);
+});

@@ -8,7 +8,7 @@ const ACTIVE = 'Đang hoạt động';
 export const HELP = [
   'Trợ lý LTHNShop — các lệnh:',
   '/viec — việc đang giao cho tôi',
-  '/viec NV0012 — việc của nhân viên khác (quản lý)',
+  '/viec NV0012 hoặc /viec <tên> — việc của nhân viên khác (quản lý)',
   '/homnay — việc đến hạn hôm nay và quá hạn',
   '/tongquan — số việc đang xử lý theo trạng thái',
   '/nhac — xem ngay bản nhắc việc chưa hoàn thành',
@@ -16,7 +16,7 @@ export const HELP = [
   '/khach 0912345678 — tra khách theo SĐT hoặc tên',
   '/ton tên sản phẩm — tồn kho và giá',
   '/id — xem Zalo ID của bạn',
-  'Có thể nhắn thẳng mã phiếu (SC0016, DV0071) hoặc số điện thoại.',
+  'Có thể bỏ dấu "/" (ví dụ: viec, homnay), nhắn thẳng mã phiếu (SC0016) hoặc số điện thoại.',
 ].join('\n');
 
 export function fold(s) {
@@ -72,7 +72,18 @@ function listFor(state, nv, title) {
 
 function cmdViec(ctx, arg) {
   const { state, me } = ctx;
-  const target = (arg.match(/NV\d+/i) || [])[0]?.toUpperCase();
+  let target = (arg.match(/NV\d+/i) || [])[0]?.toUpperCase();
+  const q = fold(arg);
+  if (!target && q) {
+    // Tìm theo tên đăng nhập (phần trước @ của email) hoặc tên nhân viên
+    const emps = (state.employees || []).filter((e) => /^NV\d+$/.test(e.id));
+    const hit = emps.filter((e) => fold(String(e.email || '').split('@')[0]) === q)
+      .concat(emps.filter((e) => fold(e.name).includes(q)));
+    const uniq = [...new Map(hit.map((e) => [e.id, e])).values()];
+    if (!uniq.length) return `Không tìm thấy nhân viên "${arg.trim()}".`;
+    if (uniq.length > 1) return `Có ${uniq.length} nhân viên khớp "${arg.trim()}":\n` + uniq.slice(0, 10).map((e) => `• ${e.id} ${e.name}`).join('\n') + '\nNhắn /viec kèm mã NV.';
+    target = uniq[0].id;
+  }
   if (target && target !== me.id) {
     if (!MANAGER_ROLES.has(me.role)) return 'Chỉ quản lý mới xem được việc của người khác.';
     if (!index(state).emp.has(target)) return `Không tìm thấy nhân viên ${target}.`;
@@ -229,11 +240,16 @@ const COMMANDS = {
   phieu: cmdPhieu, khach: cmdKhach, ton: cmdTon,
 };
 
+// Lệnh gõ không cần dấu "/"
+const ALIASES = { viec: 'viec', homnay: 'homnay', tongquan: 'tongquan', phieu: 'phieu', khach: 'khach', ton: 'ton', tonkho: 'ton', nhac: 'nhac', id: 'id', help: 'help', trogiup: 'help' };
+
 // Đoán lệnh khi người dùng nhắn tự do.
 export function parse(text) {
   const t = String(text || '').trim();
   const m = t.match(/^\/(\w+)(?:@\S+)?\s*([\s\S]*)$/);
   if (m) return { cmd: fold(m[1]), arg: m[2] || '' };
+  const w = t.match(/^(\S+)\s*([\s\S]*)$/);
+  if (w && Object.hasOwn(ALIASES, fold(w[1]))) return { cmd: ALIASES[fold(w[1])], arg: w[2] || '' };
   if (/^[A-Z]{2}\d{3,}$/i.test(t)) return { cmd: 'phieu', arg: t };
   if (/^[\d\s.+-]{9,}$/.test(t)) return { cmd: 'khach', arg: t };
   return { cmd: '', arg: t };
