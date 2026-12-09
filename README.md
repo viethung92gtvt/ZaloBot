@@ -65,7 +65,11 @@ Vào 8h, 14h và 17h (giờ VN), bot gửi cho từng người đã liên kết:
    - Region: Singapore. Runtime: Node. Build command: để trống. Start command: `npm start`.
    - Environment: thêm các biến trong `.env.example` (`ZALO_BOT_TOKEN`, `WEBHOOK_SECRET`, `LTHN_USERNAME`, `LTHN_PASSWORD`, `ZALO_USERS`…).
 4. **Đăng ký Webhook với Zalo**: bot tự đăng ký khi khởi động (dùng địa chỉ Render cấp sẵn, hoặc `PUBLIC_URL` nếu có). Trong tab Logs sẽ thấy dòng "Đã đăng ký Webhook". Đặt `AUTO_SET_WEBHOOK=false` để tắt.
-5. **Liên kết nhân viên**: mỗi người nhắn `/id` cho bot, gửi mã cho anh. Anh thêm vào biến `ZALO_USERS` dạng `zaloId:NV0012`, lưu lại (Render tự khởi động lại).
+5. **Liên kết nhân viên ngay trong Zalo**:
+   - Nhân viên nhắn bất kỳ tin nào cho bot (tốt nhất là SĐT đã đăng ký trên LTHNShop). Bot gửi cho quản lý tin "Yêu cầu dùng bot … mã 1234".
+   - Quản lý nhắn `/gan 1234` (nếu bot đã đoán đúng người qua SĐT) hoặc `/gan 1234 NV0012` / `/gan 1234 tên`. Xong, nhân viên dùng được ngay.
+   - `/lienket` xem ai đã liên kết và yêu cầu đang chờ; `/bogan NV0012` bỏ liên kết.
+   - Để liên kết không mất khi bot khởi động lại, thêm biến `RENDER_API_KEY` (Render → Account Settings → API Keys → Create API Key). Bot tự ghi lại `ZALO_USERS` qua Render API. Thiếu biến này, bot sẽ gửi chuỗi để anh tự dán vào `ZALO_USERS`.
 
 Lưu ý gói miễn phí của Render ngủ sau 15 phút không có truy cập, tin nhắn đầu tiên có thể chậm khoảng 1 phút hoặc bị lỡ. Để bot luôn sẵn sàng nên dùng gói Starter (7 USD/tháng) hoặc Railway.
 

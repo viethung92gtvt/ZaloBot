@@ -17,6 +17,7 @@ export const HELP = [
   '/ton tên sản phẩm — tồn kho và giá',
   '/nhanvien — danh sách nhân viên, mã NV, SĐT (thêm tên để lọc)',
   '/taojob — tạo công việc thi công mới (nhắn /taojob để xem mẫu)',
+  '/lienket, /gan <mã> [NV], /bogan NV — quản lý liên kết Zalo (quản lý)',
   '/id — xem Zalo ID của bạn',
   'Có thể bỏ dấu "/" (ví dụ: viec, homnay), nhắn thẳng mã phiếu (SC0016) hoặc số điện thoại.',
 ].join('\n');

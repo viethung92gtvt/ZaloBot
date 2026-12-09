@@ -5,6 +5,7 @@ import { ZaloBot } from './zalo.js';
 import { LthnClient } from './lthn.js';
 import { handle, todayVN, reminderFor, fold } from './commands.js';
 import { parseJob, previewJob, createJob, TEMPLATE, FIELD_ORDER } from './jobs.js';
+import { createLinking, renderPersist } from './linking.js';
 
 // ZALO_USERS="zaloId1:NV0005,zaloId2:NV0012"
 export function parseUserMap(s) {
@@ -30,7 +31,7 @@ export function cleanText(text) {
   return t;
 }
 
-export function createApp({ bot, lthn, secret, users, reminder = null, log = console, now = () => new Date(),
+export function createApp({ bot, lthn, secret, users, reminder = null, linking = null, log = console, now = () => new Date(),
   jobRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']) }) {
   // Tạo job: /taojob → xem trước → OK để tạo. Bản nháp giữ 15 phút cho từng người.
   const pending = new Map();
@@ -92,15 +93,21 @@ export function createApp({ bot, lthn, secret, users, reminder = null, log = con
     let reply;
     try {
       let ctx = { zaloId, me: null, state: null, now: now() };
-      if (nv) {
+      if (!nv && linking) {
+        const data = await lthn.getState();
+        reply = await linking.onUnknown(msg, data.state);
+      } else if (nv) {
         bot.typing(chatId);
         const data = await lthn.getState();
         const me = (data.state.employees || []).find((e) => e.id === nv);
         ctx = { ...ctx, state: data.state, me: me || null };
         if (!me) log.warn?.(`[bot] ${nv} được cấu hình nhưng không có trong LTHNShop`);
       }
-      reply = ctx.me ? await jobFlow(cleanText(msg.text), ctx, chatId) : null;
-      if (reply === null) reply = handle(cleanText(msg.text), ctx);
+      if (reply === undefined) {
+        reply = ctx.me && linking ? await linking.onAdmin(cleanText(msg.text), ctx.me, ctx.state) : null;
+        if (reply === null && ctx.me) reply = await jobFlow(cleanText(msg.text), ctx, chatId);
+        if (reply === null) reply = handle(cleanText(msg.text), ctx);
+      }
     } catch (err) {
       log.error?.('[bot] lỗi xử lý:', err.message);
       reply = `Xin lỗi, chưa thực hiện được: ${err.message}. Vui lòng thử lại sau ít phút.`;
@@ -225,7 +232,10 @@ async function main() {
   const hours = parseHours(process.env.REMIND_HOURS ?? '8,14,17');
   const reminder = createReminder({ bot, lthn, users, hours });
   const jobRoles = new Set((process.env.JOB_CREATOR_ROLES || 'Quản lý,Tổng quản,Chủ tiệm').split(',').map((x) => x.trim()).filter(Boolean));
-  const { server } = createApp({ bot, lthn, secret, users, reminder, jobRoles });
+  const persist = renderPersist({ apiKey: process.env.RENDER_API_KEY, serviceId: process.env.RENDER_SERVICE_ID });
+  const linking = createLinking({ bot, users, persist });
+  if (!process.env.RENDER_API_KEY) console.log('Chưa có RENDER_API_KEY: lệnh /gan chỉ có hiệu lực tới lần khởi động lại');
+  const { server } = createApp({ bot, lthn, secret, users, reminder, linking, jobRoles });
   const port = Number(process.env.PORT || 3000);
   server.listen(port, () => console.log(`Zalo Bot LTHNShop lắng nghe cổng ${port}, ${users.size} người dùng đã liên kết`));
   if (hours.length) {
