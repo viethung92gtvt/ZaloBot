@@ -1,0 +1,14 @@
+{
+  "name": "lthnshop-zalo-bot",
+  "version": "1.0.0",
+  "description": "Zalo Bot trợ lý tra cứu LTHNShop",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node src/server.js",
+    "set-webhook": "node src/server.js set-webhook",
+    "webhook-info": "node src/server.js webhook-info",
+    "test": "node --test test/*.test.js"
+  }
+}

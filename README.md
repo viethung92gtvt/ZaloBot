@@ -1,0 +1,55 @@
+# Zalo Bot trợ lý LTHNShop
+
+Máy chủ nhỏ (Node.js, không cần thư viện ngoài) nhận tin nhắn từ Zalo Bot qua Webhook, đọc dữ liệu LTHNShop bằng một tài khoản nhân viên riêng, rồi trả lời.
+
+## Bot làm được gì (giai đoạn 1, chỉ đọc)
+
+| Lệnh | Kết quả |
+|---|---|
+| `/viec` | Phiếu sửa chữa và công việc thi công đang mở của tôi |
+| `/viec NV0012` | Việc của nhân viên khác (chỉ Quản lý, Tổng quản, Chủ tiệm) |
+| `/homnay` | Việc đến hạn hôm nay và quá hạn (quản lý thấy toàn cửa hàng) |
+| `/tongquan` | Số việc đang mở theo trạng thái |
+| `/phieu SC0016` hoặc nhắn `SC0016` | Chi tiết phiếu, khách, người phụ trách, 3 bước lịch sử gần nhất |
+| `/khach 0912345678` hoặc nhắn SĐT | Thông tin khách và các phiếu gần nhất |
+| `/ton ram 16gb` | Tồn kho và giá (không dấu cũng tìm được) |
+| `/id` | Hiện Zalo ID để quản lý cấp quyền |
+
+Người chưa được liên kết chỉ nhận lời chào kèm Zalo ID của họ, không xem được dữ liệu. Nhân viên "Ngừng hoạt động" bị chặn.
+
+Tùy chọn: đặt `MORNING_HOUR=7` để bot gửi danh sách việc cho từng người lúc 7 giờ sáng (mỗi tin tính vào hạn mức tin nhắn hằng tháng của bot).
+
+## Triển khai trên Render (khoảng 15 phút)
+
+1. **Tạo tài khoản nhân viên cho bot trong LTHNShop**: tên "Zalo Bot", vai trò Quản lý (để đọc được toàn bộ phiếu). Ghi lại SĐT đăng nhập và mật khẩu.
+2. **Đưa mã nguồn lên GitHub**: tạo kho riêng tư (private), tải toàn bộ thư mục này lên. Không tải file `.env`.
+3. **Tạo Web Service trên Render** (render.com): New → Web Service → chọn kho vừa tạo.
+   - Region: Singapore. Runtime: Node. Build command: để trống. Start command: `npm start`.
+   - Environment: thêm các biến trong `.env.example` (`ZALO_BOT_TOKEN`, `WEBHOOK_SECRET`, `LTHN_USERNAME`, `LTHN_PASSWORD`, `PUBLIC_URL`, `ZALO_USERS`…).
+4. **Đăng ký Webhook với Zalo**: khi dịch vụ chạy, vào tab Shell của Render và chạy `npm run set-webhook`. Kết quả có `"ok": true` là xong. Kiểm tra lại bằng `npm run webhook-info`.
+5. **Liên kết nhân viên**: mỗi người nhắn `/id` cho bot, gửi mã cho anh. Anh thêm vào biến `ZALO_USERS` dạng `zaloId:NV0012`, lưu lại (Render tự khởi động lại).
+
+Lưu ý gói miễn phí của Render ngủ sau 15 phút không có truy cập, tin nhắn đầu tiên có thể chậm khoảng 1 phút hoặc bị lỡ. Để bot luôn sẵn sàng nên dùng gói Starter (7 USD/tháng) hoặc Railway.
+
+## Chạy thử trên máy
+
+```bash
+cp .env.example .env   # điền giá trị
+node --env-file=.env src/server.js
+npm test               # 13 bài kiểm thử với dữ liệu giả lập
+```
+
+Khi chạy trên máy cần đường hầm HTTPS (ngrok, Cloudflare Tunnel) rồi `node --env-file=.env src/server.js set-webhook https://<địa-chỉ-tunnel>/webhook`.
+
+## Bảo mật
+
+- Token, secret và mật khẩu chỉ nằm trong biến môi trường, không ghi vào mã nguồn.
+- Mọi request Webhook phải có header `X-Bot-Api-Secret-Token` đúng, nếu không bị từ chối (401).
+- Bot chỉ đọc, không ghi gì vào LTHNShop.
+
+## Cấu trúc
+
+- `src/server.js` — máy chủ Webhook, liên kết người dùng, lệnh quản trị webhook
+- `src/commands.js` — xử lý lệnh
+- `src/lthn.js` — đăng nhập và đọc dữ liệu LTHNShop (cache 60 giây)
+- `src/zalo.js` — gọi Zalo Bot API

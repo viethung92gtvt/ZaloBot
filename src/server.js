@@ -1,0 +1,143 @@
+// Máy chủ Webhook cho Zalo Bot trợ lý LTHNShop. Node.js >= 18, không cần thư viện ngoài.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { ZaloBot } from './zalo.js';
+import { LthnClient } from './lthn.js';
+import { handle, todayVN } from './commands.js';
+
+// ZALO_USERS="zaloId1:NV0005,zaloId2:NV0012"
+export function parseUserMap(s) {
+  const m = new Map();
+  for (const pair of String(s || '').split(/[,;\n]/)) {
+    const [z, nv] = pair.split(':').map((x) => (x || '').trim());
+    if (z && nv) m.set(z, nv.toUpperCase());
+  }
+  return m;
+}
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a || ''));
+  const y = Buffer.from(String(b || ''));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+// Bỏ phần @nhắc tên bot ở đầu tin trong nhóm.
+export function cleanText(text) {
+  const t = String(text || '').trim();
+  const slash = t.indexOf('/');
+  if (t.startsWith('@') && slash > 0) return t.slice(slash);
+  return t;
+}
+
+export function createApp({ bot, lthn, secret, users, log = console, now = () => new Date() }) {
+  async function processUpdate(update) {
+    const msg = update?.message || update?.result?.message;
+    if (!msg || typeof msg.text !== 'string') return;
+    const zaloId = msg.from?.id;
+    const chatId = msg.chat?.id;
+    if (!zaloId || !chatId || msg.from?.is_bot) return;
+    const nv = users.get(zaloId);
+    let reply;
+    try {
+      let ctx = { zaloId, me: null, state: null, now: now() };
+      if (nv) {
+        bot.typing(chatId);
+        const data = await lthn.getState();
+        const me = (data.state.employees || []).find((e) => e.id === nv);
+        ctx = { ...ctx, state: data.state, me: me || null };
+        if (!me) log.warn?.(`[bot] ${nv} được cấu hình nhưng không có trong LTHNShop`);
+      }
+      reply = handle(cleanText(msg.text), ctx);
+    } catch (err) {
+      log.error?.('[bot] lỗi xử lý:', err.message);
+      reply = 'Xin lỗi, hiện không đọc được dữ liệu LTHNShop. Vui lòng thử lại sau ít phút.';
+    }
+    log.info?.(`[bot] ${nv || 'chưa liên kết'} (${zaloId}): ${msg.text.slice(0, 60)}`);
+    await bot.sendText(chatId, reply);
+  }
+
+  const server = http.createServer((req, res) => {
+    if (req.method === 'GET' && (req.url === '/' || req.url === '/health')) {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('LTHNShop Zalo Bot đang chạy');
+    }
+    if (req.method !== 'POST' || req.url.split('?')[0] !== '/webhook') {
+      res.writeHead(404); return res.end();
+    }
+    if (!safeEqual(req.headers['x-bot-api-secret-token'], secret)) {
+      log.warn?.('[bot] từ chối request sai secret token');
+      res.writeHead(401); return res.end();
+    }
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (c) => { body += c; if (body.length > 1e6) req.destroy(); });
+    req.on('end', () => {
+      // Trả 200 ngay để Zalo không gửi lại, xử lý sau.
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{"ok":true}');
+      let update = null;
+      try { update = JSON.parse(body); } catch { return; }
+      processUpdate(update).catch((e) => log.error?.('[bot] gửi trả lời lỗi:', e.message));
+    });
+  });
+
+  return { server, processUpdate };
+}
+
+// Gửi danh sách việc mỗi sáng cho từng người đã liên kết (tùy chọn).
+export function startMorningDigest({ bot, lthn, users, hour, log = console }) {
+  let lastDay = '';
+  const tick = async () => {
+    const now = new Date();
+    const vnHour = (now.getUTCHours() + 7) % 24;
+    const today = todayVN(now);
+    if (vnHour !== hour || lastDay === today) return;
+    lastDay = today;
+    try {
+      const data = await lthn.getState({ fresh: true });
+      for (const [zaloId, nv] of users) {
+        const me = data.state.employees.find((e) => e.id === nv);
+        if (!me) continue;
+        const text = `☀️ Chào buổi sáng ${me.name}!\n` + handle('/viec', { zaloId, me, state: data.state, now });
+        await bot.sendText(zaloId, text).catch((e) => log.warn?.(`[digest] ${nv}: ${e.message}`));
+      }
+    } catch (e) { log.error?.('[digest]', e.message); }
+  };
+  return setInterval(tick, 60e3);
+}
+
+function env(name, required = true) {
+  const v = process.env[name];
+  if (required && !v) { console.error(`Thiếu biến môi trường ${name}`); process.exit(1); }
+  return v;
+}
+
+async function main() {
+  const bot = new ZaloBot({ token: env('ZALO_BOT_TOKEN') });
+  const arg = process.argv[2];
+  if (arg === 'set-webhook') {
+    const url = process.argv[3] || env('PUBLIC_URL').replace(/\/+$/, '') + '/webhook';
+    console.log(JSON.stringify(await bot.setWebhook(url, env('WEBHOOK_SECRET')), null, 2));
+    return;
+  }
+  if (arg === 'webhook-info') { console.log(JSON.stringify(await bot.getWebhookInfo(), null, 2)); return; }
+  if (arg === 'delete-webhook') { console.log(JSON.stringify(await bot.deleteWebhook(), null, 2)); return; }
+  if (arg === 'me') { console.log(JSON.stringify(await bot.getMe(), null, 2)); return; }
+
+  const secret = env('WEBHOOK_SECRET');
+  if (secret.length < 8) { console.error('WEBHOOK_SECRET phải dài 8–256 ký tự'); process.exit(1); }
+  const lthn = new LthnClient({
+    baseUrl: process.env.LTHN_BASE_URL || 'https://lthnshop.viethung92gtvt.chatgpt.site',
+    username: env('LTHN_USERNAME'),
+    password: env('LTHN_PASSWORD'),
+    ttlSeconds: Number(process.env.STATE_TTL_SECONDS || 60),
+  });
+  const users = parseUserMap(process.env.ZALO_USERS);
+  const { server } = createApp({ bot, lthn, secret, users });
+  const port = Number(process.env.PORT || 3000);
+  server.listen(port, () => console.log(`Zalo Bot LTHNShop lắng nghe cổng ${port}, ${users.size} người dùng đã liên kết`));
+  if (process.env.MORNING_HOUR) startMorningDigest({ bot, lthn, users, hour: Number(process.env.MORNING_HOUR) });
+  lthn.getState().then(() => console.log('Đã kết nối LTHNShop')).catch((e) => console.error(e.message));
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e.message); process.exit(1); });

@@ -1,0 +1,220 @@
+// Xử lý lệnh của bot. Chỉ ĐỌC dữ liệu LTHNShop (giai đoạn 1).
+
+const JOB_DONE = new Set(['Hoàn tất', 'Đã hủy']);
+const REPAIR_DONE = new Set(['Đã trả máy', 'Khách từ chối', 'Đã hủy']);
+const MANAGER_ROLES = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']);
+const ACTIVE = 'Đang hoạt động';
+
+export const HELP = [
+  'Trợ lý LTHNShop — các lệnh:',
+  '/viec — việc đang giao cho tôi',
+  '/viec NV0012 — việc của nhân viên khác (quản lý)',
+  '/homnay — việc đến hạn hôm nay và quá hạn',
+  '/tongquan — số việc đang xử lý theo trạng thái',
+  '/phieu SC0016 — chi tiết phiếu sửa chữa / công việc',
+  '/khach 0912345678 — tra khách theo SĐT hoặc tên',
+  '/ton tên sản phẩm — tồn kho và giá',
+  '/id — xem Zalo ID của bạn',
+  'Có thể nhắn thẳng mã phiếu (SC0016, DV0071) hoặc số điện thoại.',
+].join('\n');
+
+export function fold(s) {
+  return String(s ?? '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toLowerCase().trim();
+}
+const digits = (s) => String(s ?? '').replace(/\D/g, '');
+const money = (n) => (Number(n) ? Number(n).toLocaleString('vi-VN') + 'đ' : '');
+const day = (s) => String(s || '').slice(0, 10);
+const fmtDate = (s) => {
+  const d = day(s);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '';
+};
+export function todayVN(now = new Date()) {
+  return new Date(now.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
+}
+
+function index(state) {
+  const byId = (arr) => new Map((arr || []).map((x) => [x.id, x]));
+  return { emp: byId(state.employees), cust: byId(state.customers) };
+}
+const empName = (ix, id) => (ix.emp.get(id)?.name || id || '—');
+const custName = (ix, id) => {
+  const c = ix.cust.get(id);
+  return c ? `${c.name || id}${c.phone ? ' · ' + c.phone : ''}` : (id || '—');
+};
+
+const openJobs = (s) => (s.jobs || []).filter((j) => !JOB_DONE.has(j.status));
+const openRepairs = (s) => (s.repairs || []).filter((r) => !REPAIR_DONE.has(r.status));
+const involves = (item, nv) => item.assignee === nv || item.jobManager === nv || (item.team || []).includes(nv);
+
+function lineJob(ix, j) {
+  const due = fmtDate(j.due);
+  return `• ${j.id} ${j.name || j.type || ''} — ${j.status}${due ? ' · hạn ' + due : ''}\n  ${custName(ix, j.customer)}${j.address ? ' · ' + j.address : ''}`;
+}
+function lineRepair(ix, r) {
+  const due = fmtDate(r.due);
+  return `• ${r.id} ${r.device || ''} — ${r.status}${due ? ' · hẹn ' + due : ''}\n  ${custName(ix, r.customer)}${r.issue ? ' · ' + r.issue : ''}`;
+}
+
+function listFor(state, nv, title) {
+  const ix = index(state);
+  const jobs = openJobs(state).filter((j) => involves(j, nv));
+  const reps = openRepairs(state).filter((r) => involves(r, nv));
+  if (!jobs.length && !reps.length) return `${title}: không có việc nào đang mở.`;
+  const out = [`${title}:`];
+  if (reps.length) out.push(`\nSửa chữa tại cửa hàng (${reps.length}):`, ...reps.map((r) => lineRepair(ix, r)));
+  if (jobs.length) out.push(`\nThi công / dịch vụ (${jobs.length}):`, ...jobs.map((j) => lineJob(ix, j)));
+  return out.join('\n');
+}
+
+function cmdViec(ctx, arg) {
+  const { state, me } = ctx;
+  const target = (arg.match(/NV\d+/i) || [])[0]?.toUpperCase();
+  if (target && target !== me.id) {
+    if (!MANAGER_ROLES.has(me.role)) return 'Chỉ quản lý mới xem được việc của người khác.';
+    if (!index(state).emp.has(target)) return `Không tìm thấy nhân viên ${target}.`;
+    return listFor(state, target, `Việc của ${empName(index(state), target)}`);
+  }
+  return listFor(state, me.id, `Việc của ${me.name}`);
+}
+
+function cmdHomNay(ctx) {
+  const { state, me, now } = ctx;
+  const ix = index(state);
+  const today = todayVN(now);
+  const mine = MANAGER_ROLES.has(me.role) ? () => true : (x) => involves(x, me.id);
+  const pick = (arr) => arr.filter(mine).filter((x) => day(x.due) && day(x.due) <= today);
+  const reps = pick(openRepairs(state));
+  const jobs = pick(openJobs(state));
+  if (!reps.length && !jobs.length) return 'Hôm nay không có việc đến hạn hoặc quá hạn. 👍';
+  const tag = (x) => (day(x.due) < today ? '⚠️ QUÁ HẠN ' : '');
+  const out = [`Đến hạn hôm nay / quá hạn (${reps.length + jobs.length}):`];
+  for (const r of reps) out.push(tag(r) + lineRepair(ix, r).slice(2) + ` · ${empName(ix, r.assignee)}`);
+  for (const j of jobs) out.push(tag(j) + lineJob(ix, j).slice(2) + ` · ${empName(ix, j.assignee)}`);
+  return out.join('\n');
+}
+
+function cmdTongQuan(ctx) {
+  const { state } = ctx;
+  const count = (arr) => {
+    const m = new Map();
+    for (const x of arr) m.set(x.status, (m.get(x.status) || 0) + 1);
+    return [...m].map(([k, v]) => `  ${k}: ${v}`).join('\n') || '  (không có)';
+  };
+  const reps = openRepairs(state);
+  const jobs = openJobs(state);
+  return [
+    `Sửa chữa tại cửa hàng đang mở: ${reps.length}`, count(reps),
+    `Thi công / dịch vụ đang mở: ${jobs.length}`, count(jobs),
+  ].join('\n');
+}
+
+function cmdPhieu(ctx, arg) {
+  const { state } = ctx;
+  const code = (arg.match(/[A-Z]{2}\d{3,}/i) || [])[0]?.toUpperCase();
+  if (!code) return 'Nhập mã phiếu, ví dụ: /phieu SC0016';
+  const ix = index(state);
+  const all = [...(state.repairs || []), ...(state.jobs || []), ...(state.tests || []), ...(state.warranties || [])];
+  const x = all.find((i) => String(i.id).toUpperCase() === code);
+  if (!x) return `Không tìm thấy phiếu ${code}.`;
+  const L = [`📋 ${x.id}${x.name ? ' — ' + x.name : ''}`];
+  const add = (label, v) => { if (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)) L.push(`${label}: ${v}`); };
+  add('Trạng thái', x.status);
+  add('Loại', x.type);
+  add('Khách', x.customer ? custName(ix, x.customer) : '');
+  add('Địa chỉ', x.address);
+  add('Thiết bị', x.device);
+  add('Serial', x.serial);
+  add('Lỗi', x.issue);
+  add('Tình trạng máy', x.condition);
+  add('Phụ kiện', x.accessories);
+  add('Phụ trách', x.assignee ? empName(ix, x.assignee) : '');
+  add('Nhóm', (x.team || []).map((id) => empName(ix, id)).join(', '));
+  add('Ưu tiên', x.priority);
+  add('Hạn', fmtDate(x.due));
+  add('Báo giá', money(x.quote));
+  add('Ghi chú', x.note);
+  const hist = (x.history || []).slice(-3);
+  if (hist.length) {
+    L.push('Lịch sử gần nhất:');
+    for (const h of hist) L.push(`  ${fmtDate(h.at)} ${h.status || ''}${h.note ? ' — ' + h.note : ''} (${empName(ix, h.by)})`);
+  }
+  return L.join('\n');
+}
+
+function cmdKhach(ctx, arg) {
+  const { state } = ctx;
+  const q = arg.trim();
+  if (q.length < 3) return 'Nhập SĐT hoặc tên khách, ví dụ: /khach 0912345678';
+  const qd = digits(q);
+  const qf = fold(q);
+  const list = (state.customers || []).filter((c) =>
+    (qd.length >= 4 && digits(c.phone).includes(qd)) || (!/^\d+$/.test(q) && fold(c.name).includes(qf)));
+  if (!list.length) return `Không tìm thấy khách "${q}".`;
+  const ix = index(state);
+  const out = [];
+  for (const c of list.slice(0, 5)) {
+    out.push(`👤 ${c.id} ${c.name || ''}${c.phone ? ' · ' + c.phone : ''}${c.address ? '\n  ' + c.address : ''}`);
+    const reps = (state.repairs || []).filter((r) => r.customer === c.id).slice(-3);
+    const jobs = (state.jobs || []).filter((j) => j.customer === c.id).slice(-3);
+    for (const r of reps) out.push(`  ${lineRepair(ix, r).split('\n')[0]}`);
+    for (const j of jobs) out.push(`  ${lineJob(ix, j).split('\n')[0]}`);
+  }
+  if (list.length > 5) out.push(`… và ${list.length - 5} khách khác, hãy gõ cụ thể hơn.`);
+  return out.join('\n');
+}
+
+function cmdTon(ctx, arg) {
+  const { state } = ctx;
+  const q = fold(arg);
+  if (q.length < 2) return 'Nhập tên hoặc mã sản phẩm, ví dụ: /ton ram 16gb';
+  const words = q.split(/\s+/);
+  const list = (state.products || [])
+    .filter((p) => p.status !== 'Ngừng kinh doanh')
+    .filter((p) => {
+      const hay = fold(`${p.id} ${p.name} ${p.barcode} ${p.category}`);
+      return words.every((w) => hay.includes(w));
+    })
+    .sort((a, b) => (b.kiotStock?.total || 0) - (a.kiotStock?.total || 0));
+  if (!list.length) return `Không tìm thấy sản phẩm "${arg.trim()}".`;
+  const out = list.slice(0, 10).map((p) => {
+    const stock = p.kiotStock && typeof p.kiotStock.total === 'number' ? p.kiotStock.total : '?';
+    return `• ${p.id} ${p.name}\n  Tồn: ${stock} ${p.unit || ''} · Giá: ${money(p.price) || '—'}`;
+  });
+  if (list.length > 10) out.push(`… còn ${list.length - 10} sản phẩm khác, hãy gõ cụ thể hơn.`);
+  return out.join('\n');
+}
+
+const COMMANDS = {
+  viec: cmdViec, homnay: cmdHomNay, tongquan: cmdTongQuan,
+  phieu: cmdPhieu, khach: cmdKhach, ton: cmdTon,
+};
+
+// Đoán lệnh khi người dùng nhắn tự do.
+export function parse(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/^\/(\w+)(?:@\S+)?\s*([\s\S]*)$/);
+  if (m) return { cmd: fold(m[1]), arg: m[2] || '' };
+  if (/^[A-Z]{2}\d{3,}$/i.test(t)) return { cmd: 'phieu', arg: t };
+  if (/^[\d\s.+-]{9,}$/.test(t)) return { cmd: 'khach', arg: t };
+  return { cmd: '', arg: t };
+}
+
+/**
+ * ctx: { state, me (nhân viên đã liên kết, hoặc null), zaloId, now }
+ * Trả về chuỗi trả lời.
+ */
+export function handle(text, ctx) {
+  const { cmd, arg } = parse(text);
+  if (cmd === 'id') return `Zalo ID của bạn: ${ctx.zaloId}`;
+  if (!ctx.me) {
+    return `Xin chào! Bạn chưa được liên kết với nhân viên LTHNShop.\nGửi mã này cho quản lý để được cấp quyền: ${ctx.zaloId}`;
+  }
+  if (ctx.me.status && ctx.me.status !== ACTIVE) return 'Tài khoản nhân viên của bạn đang ngừng hoạt động.';
+  if (cmd === 'start' || cmd === 'help' || cmd === 'trogiup') return `Chào ${ctx.me.name}!\n${HELP}`;
+  const fn = COMMANDS[cmd];
+  if (fn) return fn(ctx, arg);
+  return `Mình chưa hiểu "${arg.slice(0, 50)}".\n${HELP}`;
+}
