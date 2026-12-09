@@ -154,6 +154,8 @@ test('khung giờ nhắc', () => {
   // NOW = 10h VN -> khung 9h còn trong cửa sổ 2 tiếng
   assert.equal(dueSlot([9, 14, 17], NOW), '2026-12-09@9');
   assert.equal(dueSlot([8], NOW), null, 'quá 2 tiếng thì bỏ');
+  assert.equal(dueSlot([10], NOW, 15), '2026-12-09@10');
+  assert.equal(dueSlot([9], NOW, 15), null, 'bộ hẹn giờ nội bộ chỉ trong 15 phút đầu');
   assert.equal(dueSlot([14, 17], NOW), null);
   assert.equal(dueSlot([7], NOW), null);
 });

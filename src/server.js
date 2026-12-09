@@ -99,9 +99,11 @@ export function parseHours(s) {
   return [...new Set(String(s || '').split(/[,; ]+/).map(Number).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b);
 }
 
-export function dueSlot(hours, now = new Date(), windowHours = 2) {
-  const vnHour = (now.getUTCHours() + 7) % 24;
-  const h = [...hours].reverse().find((x) => x <= vnHour && vnHour - x < windowHours);
+// Khung giờ đang mở: giờ hẹn h gần nhất mà hiện tại nằm trong [h:00, h:00 + windowMinutes).
+export function dueSlot(hours, now = new Date(), windowMinutes = 120) {
+  const vn = new Date(now.getTime() + 7 * 3600e3);
+  const mins = vn.getUTCHours() * 60 + vn.getUTCMinutes();
+  const h = [...hours].reverse().find((x) => x * 60 <= mins && mins - x * 60 < windowMinutes);
   return h === undefined ? null : `${todayVN(now)}@${h}`;
 }
 
@@ -120,8 +122,10 @@ export function createReminder({ bot, lthn, users, hours, log = console, now = (
     }
     return count;
   }
-  async function tick() {
-    const slot = dueSlot(hours, now());
+  // Bộ hẹn giờ nội bộ chỉ gửi trong 15 phút đầu (để khởi động lại/deploy giữa giờ không gửi lặp);
+  // lời gọi /cron/remind từ GitHub Actions được chấp nhận trong 2 tiếng vì lịch GitHub hay trễ.
+  async function tick({ windowMinutes = 120 } = {}) {
+    const slot = dueSlot(hours, now(), windowMinutes);
     if (!slot || sent.has(slot) || running) return { slot, sent: false };
     running = true;
     sent.add(slot);
@@ -172,7 +176,7 @@ async function main() {
   server.listen(port, () => console.log(`Zalo Bot LTHNShop lắng nghe cổng ${port}, ${users.size} người dùng đã liên kết`));
   if (hours.length) {
     console.log(`Nhắc việc lúc ${hours.map((h) => h + 'h').join(', ')} (giờ VN)`);
-    setInterval(() => reminder.tick(), 60e3);
+    setInterval(() => reminder.tick({ windowMinutes: 15 }), 60e3);
   }
   lthn.getState().then(() => console.log('Đã kết nối LTHNShop')).catch((e) => console.error(e.message));
 
