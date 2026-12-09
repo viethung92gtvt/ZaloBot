@@ -15,6 +15,7 @@ export const HELP = [
   '/phieu SC0016 — chi tiết phiếu sửa chữa / công việc',
   '/khach 0912345678 — tra khách theo SĐT hoặc tên',
   '/ton tên sản phẩm — tồn kho và giá',
+  '/nhanvien — danh sách nhân viên, mã NV, SĐT (thêm tên để lọc)',
   '/taojob — tạo công việc thi công mới (nhắn /taojob để xem mẫu)',
   '/id — xem Zalo ID của bạn',
   'Có thể bỏ dấu "/" (ví dụ: viec, homnay), nhắn thẳng mã phiếu (SC0016) hoặc số điện thoại.',
@@ -235,14 +236,36 @@ function cmdNhac(ctx) {
   return reminderFor(ctx.state, ctx.me, ctx.now) || 'Bạn không có việc nào chưa hoàn thành. 👍';
 }
 
+function cmdNhanVien(ctx, arg) {
+  const { state, me } = ctx;
+  let q = fold(arg);
+  const all = /\b(tat ca|het|all)\b/.test(q) && MANAGER_ROLES.has(me.role);
+  q = q.replace(/\b(tat ca|het|all)\b/, '').trim();
+  const list = (state.employees || [])
+    .filter((e) => /^NV\d+$/.test(e.id))
+    .filter((e) => all || e.status === ACTIVE)
+    .filter((e) => !q || fold(`${e.id} ${e.name} ${e.role} ${String(e.email || '').split('@')[0]} ${e.profile?.phone || ''}`).includes(q))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  if (!list.length) return `Không tìm thấy nhân viên "${arg.trim()}".`;
+  const out = [`👥 Nhân viên${q ? ` khớp "${arg.trim()}"` : all ? ' (gồm cả đã nghỉ)' : ' đang hoạt động'}: ${list.length}`];
+  for (const e of list) {
+    const phone = e.profile?.phone || '—';
+    const login = String(e.email || '').split('@')[0];
+    out.push(`• ${e.id} ${e.name} · ${phone}\n  ${e.role || ''}${login ? ' · ' + login : ''}${e.status !== ACTIVE ? ' · ' + e.status : ''}`);
+  }
+  return out.join('\n');
+}
+
 const COMMANDS = {
+  nhanvien: cmdNhanVien,
+  nv: cmdNhanVien,
   nhac: cmdNhac,
   viec: cmdViec, homnay: cmdHomNay, tongquan: cmdTongQuan,
   phieu: cmdPhieu, khach: cmdKhach, ton: cmdTon,
 };
 
 // Lệnh gõ không cần dấu "/"
-const ALIASES = { viec: 'viec', homnay: 'homnay', tongquan: 'tongquan', phieu: 'phieu', khach: 'khach', ton: 'ton', tonkho: 'ton', nhac: 'nhac', id: 'id', help: 'help', trogiup: 'help' };
+const ALIASES = { nhanvien: 'nhanvien', 'nhan vien': 'nhanvien', nv: 'nhanvien', danhba: 'nhanvien', viec: 'viec', homnay: 'homnay', tongquan: 'tongquan', phieu: 'phieu', khach: 'khach', ton: 'ton', tonkho: 'ton', nhac: 'nhac', id: 'id', help: 'help', trogiup: 'help' };
 
 // Đoán lệnh khi người dùng nhắn tự do.
 export function parse(text) {

@@ -183,3 +183,16 @@ test('lệnh không cần dấu / và /viec theo tên', () => {
   assert.match(handle('/viec ky thuat', ctx('NV0005')), /Việc của Kỹ Thuật B/);
   assert.match(handle('viec khongcoai', ctx('NV0005')), /Không tìm thấy nhân viên/);
 });
+
+test('/nhanvien: danh sách, lọc, ẩn người đã nghỉ', () => {
+  const st = { ...state, employees: [
+    ...state.employees.map((e, i) => ({ ...e, email: i === 1 ? 'kythuatb@x.vn' : '', profile: { phone: '090000000' + i } })),
+    { id: 'qLongAdminId', name: 'Admin', role: 'Chủ tiệm', status: 'Đang hoạt động' },
+  ] };
+  const c = { state: st, zaloId: 'z', me: st.employees[0], now: NOW };
+  const r = handle('/nhanvien', c);
+  assert.match(r, /đang hoạt động: 2/); assert.match(r, /NV0012 Kỹ Thuật B · 0900000001/); assert.match(r, /kythuatb/);
+  assert.doesNotMatch(r, /NV0020|qLongAdminId/);
+  assert.match(handle('nhanvien ky thuat', c), /: 1\n• NV0012/);
+  assert.match(handle('/nv tat ca', c), /NV0020.*\n.*Ngừng hoạt động/);
+});

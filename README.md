@@ -14,6 +14,7 @@ Máy chủ nhỏ (Node.js, không cần thư viện ngoài) nhận tin nhắn t�
 | `/khach 0912345678` hoặc nhắn SĐT | Thông tin khách và các phiếu gần nhất |
 | `/ton ram 16gb` | Tồn kho và giá (không dấu cũng tìm được) |
 | `/nhac` | Xem ngay bản nhắc việc chưa hoàn thành |
+| `/nhanvien` | Danh sách nhân viên đang hoạt động: mã NV, tên, SĐT, vai trò, tên đăng nhập. `/nhanvien tuấn` để lọc, `/nhanvien tất cả` (quản lý) gồm cả người đã nghỉ |
 | `/taojob` | Tạo công việc thi công mới (xem mục bên dưới) |
 | `/id` | Hiện Zalo ID để quản lý cấp quyền |
 
