@@ -21,21 +21,25 @@ Người chưa được liên kết chỉ nhận lời chào kèm Zalo ID của 
 
 ## Tạo job (công việc thi công) qua Zalo
 
-Nhắn `/taojob` để nhận mẫu. Gửi lại theo mẫu, mỗi thông tin một dòng:
+**Cách 1: một tin nhắn, ghi lần lượt theo thứ tự, không cần tiêu đề.** Dòng nào bỏ trống thì ghi dấu `-`, có thể dừng sau dòng 3:
 
 ```
 /taojob
-Tên: Lắp camera 4 mắt
-Khách: 0912345678 Anh Nam
-Địa chỉ: 12 Nguyễn Trãi, Thanh Xuân
-Loại: Lắp đặt
-Ưu tiên: Cao
-Hẹn: mai 9h
-Giao: Đạt
-Hỗ trợ: Tuấn, NV0012
-Báo giá: 1.5tr
-Ghi chú: mang thêm dây mạng
+Lắp camera 4 mắt            ← 1. Tên công việc *
+0912345678 Anh Nam          ← 2. Khách hàng (SĐT, tên) *
+12 Nguyễn Trãi              ← 3. Địa chỉ thi công *
+Lắp đặt                     ← 4. Loại việc
+-                           ← 5. Ưu tiên (bỏ trống = Trung bình)
+mai 9h                      ← 6. Giờ hẹn
+Đạt                         ← 7. Trưởng nhóm
+Tuấn, NV0012                ← 8. Người hỗ trợ
+1.5tr                       ← 9. Báo giá
+mang thêm dây mạng          ← 10. Ghi chú (các dòng sau cũng vào ghi chú)
 ```
+
+**Cách 2: nhắn `/taojob` trống**, bot hỏi lần lượt từng thông tin. Trả lời `-` để bỏ qua, `XONG` để tạo luôn sau bước 3, `HỦY` để dừng.
+
+Cách ghi có tiêu đề (`Tên: …`, `Khách: …`) vẫn dùng được.
 
 - Bắt buộc: Tên, Khách, Địa chỉ (bỏ trống Địa chỉ thì lấy địa chỉ của khách có sẵn).
 - Khách tìm theo SĐT; SĐT chưa có thì bot tạo khách mới.

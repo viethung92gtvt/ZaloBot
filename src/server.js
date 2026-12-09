@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { ZaloBot } from './zalo.js';
 import { LthnClient } from './lthn.js';
 import { handle, todayVN, reminderFor, fold } from './commands.js';
-import { parseJob, previewJob, createJob, TEMPLATE } from './jobs.js';
+import { parseJob, previewJob, createJob, TEMPLATE, FIELD_ORDER } from './jobs.js';
 
 // ZALO_USERS="zaloId1:NV0005,zaloId2:NV0012"
 export function parseUserMap(s) {
@@ -34,20 +34,44 @@ export function createApp({ bot, lthn, secret, users, reminder = null, log = con
   jobRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']) }) {
   // Tạo job: /taojob → xem trước → OK để tạo. Bản nháp giữ 15 phút cho từng người.
   const pending = new Map();
+  function preview(key, text, ctx) {
+    const { draft, errors } = parseJob(text, ctx.state, ctx.me, ctx.now);
+    if (errors.length) { pending.delete(key); return `Chưa tạo được job:\n• ${errors.join('\n• ')}\n\nNhắn /taojob để làm lại.`; }
+    pending.set(key, { draft, at: Date.now() });
+    return previewJob(draft, ctx.state);
+  }
+
   async function jobFlow(text, ctx, chatId) {
     const key = `${chatId}|${ctx.zaloId}`;
     const t = fold(text);
     if (/^\/?taojob\b|^\/?tao job\b/.test(t)) {
       if (!jobRoles.has(ctx.me.role)) return `Vai trò "${ctx.me.role}" chưa được phép tạo job qua bot.`;
       const body = text.replace(/^\/?\s*t[aạ]o\s*job/i, '').trim();
-      if (!body) return TEMPLATE;
-      const { draft, errors } = parseJob(text, ctx.state, ctx.me, ctx.now);
-      if (errors.length) return `Chưa tạo được job:\n• ${errors.join('\n• ')}\n\n${TEMPLATE}`;
-      pending.set(key, { draft, at: Date.now() });
-      return previewJob(draft, ctx.state);
+      if (!body) {
+        // Hỏi lần lượt từng thông tin
+        pending.set(key, { wizard: [], at: Date.now() });
+        return `Tạo job mới (nhắn HỦY để dừng, - để bỏ qua dòng không bắt buộc, XONG để kết thúc sớm sau bước 3).\n1/${FIELD_ORDER.length}. ${FIELD_ORDER[0][1]}?`;
+      }
+      return preview(key, text, ctx);
+    }
+    const w = pending.get(key);
+    if (w?.wizard && Date.now() - w.at <= 15 * 60e3) {
+      if (/^(huy|thoi|cancel)$/.test(t)) { pending.delete(key); return 'Đã hủy tạo job.'; }
+      const i = w.wizard.length;
+      const done = /^(xong|het|tao luon)$/.test(t);
+      if (done && i >= 3) return preview(key, ['/taojob', ...w.wizard].join('\n'), ctx);
+      if (done) return `Còn thiếu thông tin bắt buộc.\n${i + 1}/${FIELD_ORDER.length}. ${FIELD_ORDER[i][1]}?`;
+      if (FIELD_ORDER[i][2] && /^[-–—.]$/.test(text.trim())) return `Thông tin này bắt buộc.\n${i + 1}/${FIELD_ORDER.length}. ${FIELD_ORDER[i][1]}?`;
+      w.wizard.push(text.replace(/\n+/g, ' ').trim());
+      w.at = Date.now();
+      if (w.wizard.length < FIELD_ORDER.length) {
+        const n = w.wizard.length;
+        return `${n + 1}/${FIELD_ORDER.length}. ${FIELD_ORDER[n][1]}?${n >= 3 ? ' (- để bỏ qua, XONG để tạo luôn)' : ''}`;
+      }
+      return preview(key, ['/taojob', ...w.wizard].join('\n'), ctx);
     }
     const p = pending.get(key);
-    if (!p || Date.now() - p.at > 15 * 60e3) { pending.delete(key); return null; }
+    if (!p || !p.draft || Date.now() - p.at > 15 * 60e3) { pending.delete(key); return null; }
     if (/^(ok|oke|okay|dong y|tao|xac nhan|co|yes|y)$/.test(t)) {
       pending.delete(key);
       const r = await createJob(lthn, p.draft);

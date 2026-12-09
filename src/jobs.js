@@ -6,19 +6,30 @@ export const JOB_TYPES = ['Sửa tại chỗ', 'Lắp đặt', 'Bảo trì', 'Kh
 export const PRIORITIES = ['Thấp', 'Trung bình', 'Cao'];
 const ACTIVE = 'Đang hoạt động';
 
+// Thứ tự trường khi nhắn không có tiêu đề
+export const FIELD_ORDER = [
+  ['name', 'Tên công việc', true, 'Lắp camera 4 mắt'],
+  ['customer', 'Khách hàng (SĐT và tên)', true, '0912345678 Anh Nam'],
+  ['address', 'Địa chỉ thi công', true, '12 Nguyễn Trãi, Thanh Xuân'],
+  ['type', 'Loại việc (Sửa tại chỗ / Lắp đặt / Bảo trì / Khảo sát)', false, 'Lắp đặt'],
+  ['priority', 'Ưu tiên (Thấp / Trung bình / Cao)', false, 'Cao'],
+  ['due', 'Giờ hẹn', false, 'mai 9h'],
+  ['assignee', 'Trưởng nhóm (tên hoặc mã NV)', false, 'Đạt'],
+  ['team', 'Người hỗ trợ', false, 'Tuấn, NV0012'],
+  ['quote', 'Báo giá', false, '1.5tr'],
+  ['note', 'Ghi chú', false, 'mang thêm dây mạng'],
+];
+
 export const TEMPLATE = [
-  'Mẫu tạo job (mỗi thông tin 1 dòng, chỉ cần Tên, Khách, Địa chỉ):',
+  'Nhắn /taojob rồi xuống dòng ghi lần lượt (không cần tiêu đề), dòng nào bỏ trống thì ghi dấu -:',
+  ...FIELD_ORDER.map(([, label, req], i) => `${i + 1}. ${label}${req ? ' *' : ''}`),
+  '(* bắt buộc; có thể dừng sau dòng 3)',
+  '',
+  'Ví dụ:',
   '/taojob',
-  'Tên: Lắp camera 4 mắt',
-  'Khách: 0912345678 Anh Nam',
-  'Địa chỉ: 12 Nguyễn Trãi, Thanh Xuân',
-  'Loại: Lắp đặt (Sửa tại chỗ / Lắp đặt / Bảo trì / Khảo sát)',
-  'Ưu tiên: Cao (Thấp / Trung bình / Cao)',
-  'Hẹn: 10/12 9h (hoặc: mai 14h30, hôm nay 15h)',
-  'Giao: Đạt (tên hoặc mã NV trưởng nhóm)',
-  'Hỗ trợ: Tuấn, NV0012',
-  'Báo giá: 1.500.000',
-  'Ghi chú: mang thêm dây mạng',
+  ...FIELD_ORDER.map(([, , , ex]) => ex),
+  '',
+  'Hoặc chỉ nhắn /taojob trống, bot sẽ hỏi từng thông tin.',
 ].join('\n');
 
 const LABELS = {
@@ -36,7 +47,29 @@ const LABELS = {
 const LABEL_OF = new Map(Object.entries(LABELS).flatMap(([k, arr]) => arr.map((a) => [a, k])));
 
 // Tách "Nhãn: giá trị" theo từng dòng.
+const isSkip = (v) => /^[-–—.]$|^(bo qua|khong|ko|k|trong)$/.test(fold(v));
+
 export function splitFields(text) {
+  const lines = String(text || '').split(/\r?\n/).map((x) => x.trim());
+  if (lines.length && /^\/?\s*t[aạ]o\s*job/i.test(lines[0])) lines[0] = lines[0].replace(/^\/?\s*t[aạ]o\s*job/i, '').trim();
+  const body = lines.filter((x, i) => x || i > 0).filter(Boolean);
+  const labeled = body.some((line) => {
+    const m = line.replace(/^[-•*+]\s*/, '').match(/^([^:：]{1,25})[:：]/);
+    return m && LABEL_OF.has(fold(m[1]).replace(/\s+/g, ' '));
+  });
+  if (!labeled) {
+    // Theo thứ tự FIELD_ORDER, dòng thừa đưa vào ghi chú
+    const out = {};
+    body.forEach((v, i) => {
+      if (i < FIELD_ORDER.length - 1) { if (!isSkip(v)) out[FIELD_ORDER[i][0]] = v; }
+      else if (!isSkip(v)) out.note = out.note ? `${out.note}\n${v}` : v;
+    });
+    return out;
+  }
+  return splitLabeled(text);
+}
+
+function splitLabeled(text) {
   const out = {};
   const loose = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
