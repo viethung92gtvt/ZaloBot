@@ -285,7 +285,7 @@ export function createReminder({ bot, lthn, users, hours, log = console, now = (
 }
 
 // ===== Nhắc nhóm các việc chưa cập nhật =====
-// STALE_HOURS=8 (số tiếng không cập nhật), STALE_CHECK_HOURS="14,17" (giờ VN gửi vào nhóm),
+// STALE_HOURS=8 (số tiếng không cập nhật), STALE_CHECK_HOURS="9,17" (giờ VN gửi vào nhóm),
 // REMIND_GROUP_ID = chat id của nhóm (đặt bằng lệnh "nhomnhac" trong nhóm).
 export function createStaleNotifier({ bot, lthn, groupId = '', checkHours, staleHours = 8, persist = null, log = console, now = () => new Date() }) {
   const group = { id: groupId };
@@ -359,7 +359,7 @@ async function main() {
   const stale = createStaleNotifier({
     bot, lthn,
     groupId: process.env.REMIND_GROUP_ID || '',
-    checkHours: parseHours(process.env.STALE_CHECK_HOURS ?? '14,17'),
+    checkHours: parseHours(process.env.STALE_CHECK_HOURS ?? '9,17'),
     staleHours: Number(process.env.STALE_HOURS || 8),
     persist: process.env.RENDER_API_KEY
       ? renderPersist({ apiKey: process.env.RENDER_API_KEY, serviceId: process.env.RENDER_SERVICE_ID, key: 'REMIND_GROUP_ID' })

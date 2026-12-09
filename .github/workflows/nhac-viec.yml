@@ -1,10 +1,11 @@
 # Đánh thức bot trên Render để gửi nhắc việc đúng giờ (Render gói Free ngủ khi không dùng).
-# Giờ trong cron là UTC: 01:00 UTC = 8h, 07:00 UTC = 14h, 10:00 UTC = 17h giờ Việt Nam.
+# Giờ trong cron là UTC: 01:00 = 8h, 02:00 = 9h, 07:00 = 14h, 10:00 = 17h giờ Việt Nam.
+# 8h, 14h, 17h: nhắc riêng từng người (REMIND_HOURS). 9h, 17h: nhắc nhóm việc chưa cập nhật (STALE_CHECK_HOURS).
 # Đổi giờ: sửa cả dòng cron dưới đây và biến REMIND_HOURS trên Render.
 name: Nhắc việc
 on:
   schedule:
-    - cron: '0 1,7,10 * * *'
+    - cron: '0 1,2,7,10 * * *'
   workflow_dispatch:
 jobs:
   wake:
