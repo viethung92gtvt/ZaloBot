@@ -62,3 +62,11 @@ test('đặt nhóm và gửi đúng giờ', async () => {
   await say('o', 'grp', 'nhomnhac tat');
   assert.equal(stale.group.id, '');
 });
+
+test('tin nhắc riêng có mục việc lâu chưa cập nhật', async () => {
+  const { reminderFor } = await import('../src/commands.js');
+  const dat = state.employees[1];
+  const text = reminderFor(state, dat, now, 8);
+  assert.match(text, /🕗 Các việc lâu chưa cập nhật tình hình \(quá 8 tiếng\) \(2\):\n• DV0071 Lắp mạng — Đang làm · 3 ngày chưa cập nhật[\s\S]*• SC0030 Dell 7490 — Đang sửa · 21 tiếng chưa cập nhật\n  ↳ lần cuối 17:00 08\/12: chờ màn/);
+  assert.doesNotMatch(reminderFor(state, dat, new Date('2026-12-06T04:00:00Z'), 8), /🕗/);
+});

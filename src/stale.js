@@ -1,13 +1,7 @@
 // Nhắc trong nhóm Zalo các việc chưa được cập nhật trong N tiếng (mặc định 8).
 // Thời gian trên LTHNShop lưu theo giờ Việt Nam, không kèm múi giờ ("2026-12-09T18:28").
-import { lastUpdate, openJobs, openRepairs, index, shortName, cut, fmtTime } from './commands.js';
-
-export function vnTime(s) {
-  const t = String(s || '');
-  if (!/^\d{4}-\d{2}-\d{2}/.test(t)) return NaN;
-  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(t)) return Date.parse(t);
-  return Date.parse((t.length === 10 ? t + 'T00:00' : t) + '+07:00');
-}
+import { lastUpdate, openJobs, openRepairs, index, shortName, cut, fmtTime, vnTime } from './commands.js';
+export { vnTime };
 
 const isOnline = (j) => j.workMode === 'online' || /^OL/i.test(String(j.id));
 

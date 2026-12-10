@@ -271,7 +271,7 @@ export function dueSlot(hours, now = new Date(), windowMinutes = 120) {
   return h === undefined ? null : `${todayVN(now)}@${h}`;
 }
 
-export function createReminder({ bot, lthn, users, hours, log = console, now = () => new Date() }) {
+export function createReminder({ bot, lthn, users, hours, staleHours = 8, log = console, now = () => new Date() }) {
   const sent = new Set();
   let running = false;
   async function sendAll() {
@@ -280,7 +280,7 @@ export function createReminder({ bot, lthn, users, hours, log = console, now = (
     for (const [zaloId, nv] of users) {
       const me = (data.state.employees || []).find((e) => e.id === nv);
       if (!me || (me.status && me.status !== 'Đang hoạt động')) continue;
-      const text = reminderFor(data.state, me, now());
+      const text = reminderFor(data.state, me, now(), staleHours);
       if (!text) continue;
       try { await bot.sendText(zaloId, text); count++; } catch (e) { log.warn?.(`[nhắc việc] ${nv}: ${e.message}`); }
     }
@@ -373,7 +373,7 @@ async function main() {
   });
   const users = parseUserMap(process.env.ZALO_USERS);
   const hours = parseHours(process.env.REMIND_HOURS ?? '8,14,17');
-  const reminder = createReminder({ bot, lthn, users, hours });
+  const reminder = createReminder({ bot, lthn, users, hours, staleHours: Number(process.env.STALE_HOURS || 8) });
   const jobRoles = new Set((process.env.JOB_CREATOR_ROLES || 'Quản lý,Tổng quản,Chủ tiệm').split(',').map((x) => x.trim()).filter(Boolean));
   const persist = renderPersist({ apiKey: process.env.RENDER_API_KEY, serviceId: process.env.RENDER_SERVICE_ID });
   const linking = createLinking({ bot, users, persist });

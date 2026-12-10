@@ -246,7 +246,15 @@ function cmdTon(ctx, arg) {
 }
 
 // Tin nhắc việc chưa hoàn thành cho một nhân viên. Trả về '' nếu không có gì cần nhắc.
-export function reminderFor(state, me, now = new Date()) {
+// Thời gian LTHNShop lưu theo giờ VN, không kèm múi giờ ("2026-12-09T18:28").
+export function vnTime(s) {
+  const t = String(s || '');
+  if (!/^\d{4}-\d{2}-\d{2}/.test(t)) return NaN;
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(t)) return Date.parse(t);
+  return Date.parse((t.length === 10 ? t + 'T00:00' : t) + '+07:00');
+}
+
+export function reminderFor(state, me, now = new Date(), staleHours = 8) {
   const ix = index(state);
   const today = todayVN(now);
   const mineR = openRepairs(state).filter((r) => involves(r, me.id));
@@ -260,6 +268,23 @@ export function reminderFor(state, me, now = new Date()) {
   if (overdue.length) out.push(`⚠️ Quá hạn (${overdue.length}):`, ...overdue.map(line));
   if (dueToday.length) out.push(`📅 Đến hạn hôm nay (${dueToday.length}):`, ...dueToday.map(line));
   if (others > 0) out.push(`📌 Còn ${others} việc đang mở khác. Nhắn /viec để xem chi tiết.`);
+
+  // Việc của mình quá N tiếng chưa có cập nhật tình hình mới
+  const limit = now.getTime() - staleHours * 3600e3;
+  const stale = all
+    .map(([k, x]) => ({ k, x, u: lastUpdate(x), t: vnTime(lastUpdate(x).at) }))
+    .filter((e) => Number.isFinite(e.t) && e.t < limit)
+    .sort((a, b) => a.t - b.t);
+  if (stale.length) {
+    out.push(`\n🕗 Các việc lâu chưa cập nhật tình hình (quá ${staleHours} tiếng) (${stale.length}):`);
+    for (const { k, x, u, t } of stale) {
+      const h = Math.floor((now.getTime() - t) / 3600e3);
+      const ago = h >= 48 ? `${Math.floor(h / 24)} ngày` : `${h} tiếng`;
+      out.push(`• ${x.id} ${cut(k === 'r' ? (x.device || x.issue || '') : (x.name || x.type || ''), 32)} — ${x.status} · ${ago} chưa cập nhật` +
+        (u.note ? `\n  ↳ lần cuối ${fmtTime(u.at)}: ${cut(u.note, 50)}` : `\n  ↳ lần cuối ${fmtTime(u.at)}`));
+    }
+    out.push('Cập nhật: capnhat <mã> <nội dung>');
+  }
 
   if (MANAGER_ROLES.has(me.role)) {
     const shop = [...openRepairs(state).map((x) => ['r', x]), ...openJobs(state).map((x) => ['j', x])]
