@@ -303,7 +303,14 @@ export function createReminder({ bot, lthn, users, hours, staleHours = 8, log = 
       return { slot, sent: false, error: e.message };
     } finally { running = false; }
   }
-  return { tick, sendAll, sent };
+  // Khởi động lại giữa khung giờ (deploy) thì coi khung đó đã gửi, tránh gửi lặp cho mọi người.
+  // Bot được cron-job.org gọi 10 phút/lần nên không ngủ; khởi động trong 15 phút đầu vẫn gửi bình thường.
+  function skipStartedSlot() {
+    const slot = dueSlot(hours, now(), 120);
+    if (slot && !dueSlot(hours, now(), 15)) { sent.add(slot); return slot; }
+    return null;
+  }
+  return { tick, sendAll, sent, skipStartedSlot };
 }
 
 // ===== Nhắc nhóm các việc chưa cập nhật =====
@@ -342,7 +349,12 @@ export function createStaleNotifier({ bot, lthn, groupId = '', checkHours, stale
       return { slot, sent: false, error: e.message };
     } finally { running = false; }
   }
-  return { group, tick, sendNow, save, staleHours, hoursText, sent };
+  function skipStartedSlot() {
+    const slot = dueSlot(checkHours, now(), 120);
+    if (slot && !dueSlot(checkHours, now(), 15)) { sent.add(slot); return slot; }
+    return null;
+  }
+  return { group, tick, sendNow, save, staleHours, hoursText, sent, skipStartedSlot };
 }
 
 function env(name, required = true) {
@@ -389,6 +401,10 @@ async function main() {
   });
   console.log(stale.group.id ? `Nhắc nhóm việc chưa cập nhật lúc ${stale.hoursText()}` : 'Chưa đặt nhóm nhắc việc (gõ "nhomnhac" trong nhóm)');
   setInterval(() => stale.tick({ windowMinutes: 15 }), 60e3);
+  for (const [name, r] of [['nhắc việc', reminder], ['nhắc nhóm', stale]]) {
+    const slot = r.skipStartedSlot();
+    if (slot) console.log(`[${name}] khởi động giữa khung ${slot}: coi như đã gửi, không gửi lặp`);
+  }
   const { server } = createApp({ bot, lthn, secret, users, reminder, linking, stale, jobRoles });
   const port = Number(process.env.PORT || 3000);
   server.listen(port, () => console.log(`Zalo Bot LTHNShop lắng nghe cổng ${port}, ${users.size} người dùng đã liên kết`));

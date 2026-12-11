@@ -78,3 +78,17 @@ test('chủ tiệm: mục lâu chưa cập nhật gồm việc của tất cả 
   assert.match(text, /🕗 Các việc lâu chưa cập nhật tình hình \(quá 8 tiếng\) — tất cả nhân viên \(2\):\n• DV0071 Lắp mạng — Đang làm · Đạt · 3 ngày/);
   assert.match(text, /SC0030 Dell 7490 — Đang sửa · Đạt · 21 tiếng/);
 });
+
+test('khởi động lại giữa khung giờ thì không gửi lặp', async () => {
+  const { createReminder } = await import('../src/server.js');
+  const sent = [];
+  const bot = { sendText: async (c, t) => sent.push(c) };
+  const lthn = { getState: async () => ({ state }) };
+  const at = (iso) => () => new Date(iso);
+  const r1 = createReminder({ bot, lthn, users: new Map([['d', 'NV0012']]), hours: [8], log: {}, now: at('2026-12-09T01:25:00Z') });
+  assert.equal(r1.skipStartedSlot(), '2026-12-09@8');
+  assert.equal((await r1.tick()).sent, false);
+  const r2 = createReminder({ bot, lthn, users: new Map([['d', 'NV0012']]), hours: [8], log: {}, now: at('2026-12-09T01:05:00Z') });
+  assert.equal(r2.skipStartedSlot(), null);
+  assert.equal((await r2.tick()).sent, true);
+});
