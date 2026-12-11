@@ -85,7 +85,7 @@ export function parseScheduleCmd(text, now = new Date()) {
 }
 
 export function scheduleReport(state, { part, date }, today) {
-  const people = (state.employees || []).filter((e) => /^NV\d+$/.test(e.id) && e.status === 'Đang hoạt động');
+  const people = (state.employees || []).filter((e) => /^NV\d+$/.test(e.id) && e.status === 'Đang hoạt động' && e.role !== 'Chủ tiệm');
   const rows = people.map((e) => ({ e, p: plan(state, e.id, date), leave: onLeave(state, e.id, date) })).filter((r) => r.p);
   const dow = WEEKDAYS[new Date(date).getUTCDay()];
   const dd = `${date.slice(8, 10)}/${date.slice(5, 7)}`;

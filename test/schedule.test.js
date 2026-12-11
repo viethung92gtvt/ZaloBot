@@ -18,7 +18,7 @@ const state = {
     { person: 'NV0014', week: '2026-12-07', status: 'Đã duyệt', shifts: ['full', 'full', 'full', 'full', 'rest', 'full', 'rest'] },
   ],
   hrDuties: { NV0009: { '2026-12-11': { evening: true } } },
-  requests: [{ type: 'Nghỉ phép', status: 'Đã duyệt', person: 'NV0002', date: '2026-12-11', endDate: '2026-12-11', leaveType: 'Nghỉ việc riêng' }],
+  requests: [{ type: 'Nghỉ phép', status: 'Đã duyệt', person: 'NV0009', date: '2026-12-11', endDate: '2026-12-11', leaveType: 'Nghỉ việc riêng' }],
 };
 
 test('hiểu lệnh lịch làm / trực tối', () => {
@@ -40,9 +40,9 @@ test('tính ca giống LTHNShop', () => {
 
 test('báo cáo lịch làm', () => {
   const ev = scheduleReport(state, { part: 'evening', date: '2026-12-11' }, '2026-12-11');
-  assert.match(ev, /🌙 Trực tối hôm nay \(Thứ 6 11\/12\), 18:00–22:00:\n• Trần Văn Bình/);
+  assert.match(ev, /🌙 Trực tối hôm nay \(Thứ 6 11\/12\), 18:00–22:00:\n• Trần Văn Bình \(Kỹ thuật viên\) ⚠️ có đơn Nghỉ việc riêng/);
   const mo = scheduleReport(state, { part: 'morning', date: '2026-12-11' }, '2026-12-11');
-  assert.match(mo, /Nguyễn Việt Hưng \(Chủ tiệm\) ⚠️ có đơn Nghỉ việc riêng/);
+  assert.doesNotMatch(mo, /Nguyễn Việt Hưng/, 'bỏ chủ tiệm');
   assert.match(mo, /Lê Thị Hoa/);
   const af = scheduleReport(state, { part: 'afternoon', date: '2026-12-11' }, '2026-12-11');
   assert.doesNotMatch(af, /Lê Thị Hoa/);
