@@ -17,6 +17,8 @@ Máy chủ nhỏ (Node.js, không cần thư viện ngoài) nhận tin nhắn t�
 | `/nhanvien` | Danh sách nhân viên đang hoạt động: mã NV, tên, SĐT, vai trò, tên đăng nhập. `/nhanvien tuấn` để lọc, `/nhanvien tất cả` (quản lý) gồm cả người đã nghỉ |
 | `capnhat SC0030 <nội dung>` | Cập nhật tình hình phiếu sửa chữa / job trên LTHNShop (như nút "Cập nhật tình hình" trên web). Bỏ nội dung thì bot hỏi. Người phụ trách, người hỗ trợ và quản lý được cập nhật; phiếu đã đóng thì không |
 | `/taojob` | Tạo công việc thi công mới (xem mục bên dưới) |
+| `lich lam hom nay` | Lịch làm cả ngày (cả ngày / chỉ sáng / chỉ chiều / trực tối / nghỉ) |
+| `lich lam sang nay`, `lich lam chieu nay`, `truc toi hom nay` | Ai làm buổi đó; thay `hom nay` bằng `mai` hoặc `12/12` |
 | `taojob suachua` | Tạo phiếu sửa chữa (nhận máy tại cửa hàng) |
 | `taojob online` | Tạo việc online (hỗ trợ từ xa) |
 | `/id` | Hiện Zalo ID để quản lý cấp quyền |

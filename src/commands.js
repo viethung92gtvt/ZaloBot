@@ -1,3 +1,4 @@
+import { parseScheduleCmd, scheduleReport } from './schedule.js';
 // Xử lý lệnh của bot. Chỉ ĐỌC dữ liệu LTHNShop (giai đoạn 1).
 
 const JOB_DONE = new Set(['Hoàn tất', 'Đã hủy']);
@@ -16,6 +17,7 @@ export const HELP = [
   '/khach 0912345678 — tra khách theo SĐT hoặc tên',
   '/ton tên sản phẩm — tồn kho và giá',
   'chuacapnhat — việc chưa cập nhật quá 8 tiếng · nhomnhac — đặt nhóm nhận nhắc (quản lý, gõ trong nhóm)',
+  'lich lam hom nay · lich lam sang nay · lich lam chieu nay · truc toi hom nay (thêm "mai" hoặc ngày 12/12)',
   '/nhanvien — danh sách nhân viên, mã NV, SĐT (thêm tên để lọc)',
   'capnhat SC0030 <nội dung> — cập nhật tình hình phiếu (bỏ nội dung để bot hỏi)',
   '/taojob — tạo job thi công · taojob suachua — phiếu sửa chữa · taojob online — việc online',
@@ -365,6 +367,8 @@ export function handle(text, ctx) {
   }
   if (ctx.me.status && ctx.me.status !== ACTIVE) return 'Tài khoản nhân viên của bạn đang ngừng hoạt động.';
   if (cmd === 'start' || cmd === 'help' || cmd === 'trogiup') return `Chào ${ctx.me.name}!\n${HELP}`;
+  const sc = parseScheduleCmd(text, ctx.now || new Date());
+  if (sc) return sc.error || scheduleReport(ctx.state, sc, todayVN(ctx.now || new Date()));
   const fn = COMMANDS[cmd];
   if (fn) return fn(ctx, arg);
   return `Mình chưa hiểu "${arg.slice(0, 50)}".\n${HELP}`;
