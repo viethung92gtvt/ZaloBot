@@ -70,3 +70,11 @@ test('tin nhắc riêng có mục việc lâu chưa cập nhật', async () => {
   assert.match(text, /🕗 Các việc lâu chưa cập nhật tình hình \(quá 8 tiếng\) \(2\):\n• DV0071 Lắp mạng — Đang làm · 3 ngày chưa cập nhật[\s\S]*• SC0030 Dell 7490 — Đang sửa · 21 tiếng chưa cập nhật\n  ↳ lần cuối 17:00 08\/12: chờ màn/);
   assert.doesNotMatch(reminderFor(state, dat, new Date('2026-12-06T04:00:00Z'), 8), /🕗/);
 });
+
+test('chủ tiệm: mục lâu chưa cập nhật gồm việc của tất cả nhân viên', async () => {
+  const { reminderFor } = await import('../src/commands.js');
+  const boss = state.employees[0];
+  const text = reminderFor(state, boss, now, 8);
+  assert.match(text, /🕗 Các việc lâu chưa cập nhật tình hình \(quá 8 tiếng\) — tất cả nhân viên \(2\):\n• DV0071 Lắp mạng — Đang làm · Đạt · 3 ngày/);
+  assert.match(text, /SC0030 Dell 7490 — Đang sửa · Đạt · 21 tiếng/);
+});

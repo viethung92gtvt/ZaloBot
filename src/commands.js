@@ -271,16 +271,21 @@ export function reminderFor(state, me, now = new Date(), staleHours = 8) {
 
   // Việc của mình quá N tiếng chưa có cập nhật tình hình mới
   const limit = now.getTime() - staleHours * 3600e3;
-  const stale = all
+  // Chủ tiệm: gồm việc của tất cả nhân viên
+  const everyone = me.role === 'Chủ tiệm';
+  const pool = everyone
+    ? [...openRepairs(state).map((x) => ['r', x]), ...openJobs(state).map((x) => ['j', x])]
+    : all;
+  const stale = pool
     .map(([k, x]) => ({ k, x, u: lastUpdate(x), t: vnTime(lastUpdate(x).at) }))
     .filter((e) => Number.isFinite(e.t) && e.t < limit)
     .sort((a, b) => a.t - b.t);
   if (stale.length) {
-    out.push(`\n🕗 Các việc lâu chưa cập nhật tình hình (quá ${staleHours} tiếng) (${stale.length}):`);
+    out.push(`\n🕗 Các việc lâu chưa cập nhật tình hình (quá ${staleHours} tiếng)${everyone ? ' — tất cả nhân viên' : ''} (${stale.length}):`);
     for (const { k, x, u, t } of stale) {
       const h = Math.floor((now.getTime() - t) / 3600e3);
       const ago = h >= 48 ? `${Math.floor(h / 24)} ngày` : `${h} tiếng`;
-      out.push(`• ${x.id} ${cut(k === 'r' ? (x.device || x.issue || '') : (x.name || x.type || ''), 32)} — ${x.status} · ${ago} chưa cập nhật` +
+      out.push(`• ${x.id} ${cut(k === 'r' ? (x.device || x.issue || '') : (x.name || x.type || ''), 32)} — ${x.status}${everyone ? ' · ' + (x.assignee ? shortName(ix, x.assignee) : 'chưa giao') : ''} · ${ago} chưa cập nhật` +
         (u.note ? `\n  ↳ lần cuối ${fmtTime(u.at)}: ${cut(u.note, 50)}` : `\n  ↳ lần cuối ${fmtTime(u.at)}`));
     }
     out.push('Cập nhật: capnhat <mã> <nội dung>');
