@@ -185,7 +185,7 @@ test('/nhac theo yêu cầu', () => {
 
 test('lệnh không cần dấu / và /viec theo tên', () => {
   assert.equal(parse('tongquan').cmd, 'tongquan');
-  assert.equal(parse('Hôm nay').cmd, '');
+  assert.equal(parse('Hôm nay').cmd, 'homnay');
   assert.match(handle('/viec ky thuat', ctx('NV0005')), /Việc của Kỹ Thuật B/);
   assert.match(handle('viec khongcoai', ctx('NV0005')), /Không tìm thấy nhân viên/);
 });
@@ -213,4 +213,27 @@ test('tongquan lọc thicong / suachua / online', () => {
   const sc = handle('/tongquan sửa chữa', c);
   assert.match(sc, /SC0016/); assert.doesNotMatch(sc, /DV0071|OL0020/);
   assert.match(handle('tongquan abc', c), /Dùng: tongquan/);
+});
+
+test('gõ tự nhiên', async () => {
+  const { splitCmd } = await import('../src/jobs.js');
+  const p = (t) => { const r = parse(t); return `${r.cmd}|${r.arg}`; };
+  assert.equal(p('sửa chữa'), 'tongquan|suachua');
+  assert.equal(p('Sửa chữa?'), 'tongquan|suachua');
+  assert.equal(p('thi công'), 'tongquan|thicong');
+  assert.equal(p('việc online'), 'tongquan|online');
+  assert.equal(p('tổng quan'), 'tongquan|');
+  assert.equal(p('việc của tôi'), 'viec|');
+  assert.equal(p('việc của Đạt'), 'viec|Đạt');
+  assert.equal(p('nhân viên'), 'nhanvien|');
+  assert.equal(p('nhắc việc'), 'nhac|');
+  assert.equal(p('tồn kho chuột logitech'), 'ton|chuột logitech');
+  assert.equal(p('khách anh Nam'), 'khach|anh Nam');
+  assert.equal(p('xem phiếu SC0016'), 'phieu|SC0016');
+  assert.equal(p('hướng dẫn'), 'help|');
+  assert.deepEqual(splitCmd('Tạo phiếu sửa chữa'), { kind: 'sc', body: '' });
+  assert.deepEqual(splitCmd('nhận máy\nDell'), { kind: 'sc', body: 'Dell' });
+  assert.deepEqual(splitCmd('tạo việc online'), { kind: 'ol', body: '' });
+  assert.deepEqual(splitCmd('tạo việc'), { kind: 'tc', body: '' });
+  assert.equal(splitCmd('sửa chữa'), null);
 });

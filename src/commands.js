@@ -7,23 +7,25 @@ const MANAGER_ROLES = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']);
 const ACTIVE = 'Đang hoạt động';
 
 export const HELP = [
-  'Trợ lý LTHNShop — các lệnh:',
-  '/viec — việc đang giao cho tôi',
-  '/viec NV0012 hoặc /viec <tên> — việc của nhân viên khác (quản lý)',
-  '/homnay — việc đến hạn hôm nay và quá hạn',
-  '/tongquan — số việc đang xử lý theo trạng thái',
-  '/nhac — xem ngay bản nhắc việc chưa hoàn thành',
-  '/phieu SC0016 — chi tiết phiếu sửa chữa / công việc',
-  '/khach 0912345678 — tra khách theo SĐT hoặc tên',
-  '/ton tên sản phẩm — tồn kho và giá',
-  'chuacapnhat — việc chưa cập nhật quá 8 tiếng · nhomnhac — đặt nhóm nhận nhắc (quản lý, gõ trong nhóm)',
-  'lich lam hom nay · lich lam sang nay · lich lam chieu nay · truc toi hom nay (thêm "mai" hoặc ngày 12/12)',
-  '/nhanvien — danh sách nhân viên, mã NV, SĐT (thêm tên để lọc)',
-  'capnhat SC0030 <nội dung> — cập nhật tình hình phiếu (bỏ nội dung để bot hỏi)',
-  '/taojob — tạo job thi công · taojob suachua — phiếu sửa chữa · taojob online — việc online',
-  '/lienket, /gan <mã> [NV], /bogan NV — quản lý liên kết Zalo (quản lý)',
-  '/id — xem Zalo ID của bạn',
-  'Có thể bỏ dấu "/" (ví dụ: viec, homnay), nhắn thẳng mã phiếu (SC0016) hoặc số điện thoại.',
+  'Trợ lý LTHNShop — gõ tự nhiên, có dấu hay không dấu đều được:',
+  '📋 Việc',
+  '• viec của tôi — việc đang giao cho tôi (quản lý: viec Đạt, viec NV0012)',
+  '• hôm nay — việc đến hạn hôm nay và quá hạn',
+  '• tổng quan — mọi việc đang mở · sửa chữa · thi công · online',
+  '• nhắc việc — bản nhắc việc chưa hoàn thành của tôi',
+  '• chưa cập nhật — việc quá 8 tiếng chưa cập nhật',
+  '• SC0016 — xem chi tiết phiếu (gõ thẳng mã)',
+  '✍️ Ghi',
+  '• cập nhật SC0030 <nội dung> — cập nhật tình hình phiếu',
+  '• tạo job · tạo phiếu sửa chữa · tạo việc online',
+  '🔎 Tra cứu',
+  '• 0912345678 hoặc khách <tên> — tra khách',
+  '• tồn kho <tên sản phẩm> — tồn kho và giá',
+  '• nhân viên — danh sách nhân viên, mã NV, SĐT',
+  '📅 Lịch',
+  '• lịch làm hôm nay · lịch làm sáng nay · lịch làm chiều nay · trực tối hôm nay (thay "hôm nay" bằng "mai" hoặc 12/12)',
+  '⚙️ Quản lý',
+  '• nhomnhac (gõ trong nhóm) · /lienket · /gan <mã> [NV] · /bogan NV · /id',
 ].join('\n');
 
 export function fold(s) {
@@ -343,11 +345,36 @@ const COMMANDS = {
 // Lệnh gõ không cần dấu "/"
 const ALIASES = { nhanvien: 'nhanvien', 'nhan vien': 'nhanvien', nv: 'nhanvien', danhba: 'nhanvien', viec: 'viec', homnay: 'homnay', tongquan: 'tongquan', phieu: 'phieu', khach: 'khach', ton: 'ton', tonkho: 'ton', nhac: 'nhac', id: 'id', help: 'help', trogiup: 'help' };
 
+// Câu gõ tự nhiên (đã bỏ dấu, viết thường) → lệnh. So khớp cả tin nhắn.
+const NATURAL = [
+  [/^(tong quan )?(sua chua|may sua|may dang sua|may sua chua|phieu sua chua|sua may|sc)$/, 'tongquan', 'suachua'],
+  [/^(tong quan )?(thi cong|viec thi cong|job thi cong|tc)$/, 'tongquan', 'thicong'],
+  [/^(tong quan )?(online|viec online|job online|ol)$/, 'tongquan', 'online'],
+  [/^(tong quan|tat ca viec|toan bo viec|viec cua tiem|tinh hinh)$/, 'tongquan', ''],
+  [/^(viec cua (toi|em|anh|chi|minh)|viec (toi|em|minh)|viec cua toi la gi|toi co viec gi|em co viec gi)$/, 'viec', ''],
+  [/^(viec )?(hom nay|den han|qua han|viec gap)$/, 'homnay', ''],
+  [/^(danh sach nhan vien|ds nhan vien|nhan vien|danh ba|sdt nhan vien)$/, 'nhanvien', ''],
+  [/^(nhac viec|nhac nho|viec chua xong|viec chua hoan thanh)$/, 'nhac', ''],
+  [/^(huong dan|tro giup|giup|lenh|cac lenh|menu|\?)$/, 'help', ''],
+];
+const NATURAL_PREFIX = [
+  [/^(tim khach|tra khach|khach hang|kh) (.+)$/, 'khach'],
+  [/^(ton kho|con hang|gia|tim hang|hang) (.+)$/, 'ton'],
+  [/^(xem phieu|phieu|xem) ([a-z]{2}\d{3,})$/, 'phieu'],
+  [/^(viec cua|viec) (.+)$/, 'viec'],
+];
+
 // Đoán lệnh khi người dùng nhắn tự do.
 export function parse(text) {
   const t = String(text || '').trim();
+  const f = fold(t).replace(/[.!?…]+$/, '').replace(/\s+/g, ' ').trim();
+  for (const [re, cmd, arg] of NATURAL) if (re.test(f)) return { cmd, arg };
   const m = t.match(/^\/(\w+)(?:@\S+)?\s*([\s\S]*)$/);
   if (m) return { cmd: fold(m[1]), arg: m[2] || '' };
+  for (const [re, cmd] of NATURAL_PREFIX) {
+    const m2 = f.match(re);
+    if (m2) return { cmd, arg: t.slice(t.length - m2[2].length) };
+  }
   const w = t.match(/^(\S+)\s*([\s\S]*)$/);
   if (w && Object.hasOwn(ALIASES, fold(w[1]))) return { cmd: ALIASES[fold(w[1])], arg: w[2] || '' };
   if (/^[A-Z]{2}\d{3,}$/i.test(t)) return { cmd: 'phieu', arg: t };

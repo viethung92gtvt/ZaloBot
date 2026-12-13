@@ -67,8 +67,17 @@ export function kindOf(word) {
 
 // Tách lệnh: "/taojob suachua\n..." → { kind:'sc', body:'...' }. Không phải lệnh tạo job → null.
 const CMD_RE = /^\/?\s*t[aạ]o\s*job/i;
+// Cách gõ tự nhiên cho cả dòng đầu: "tạo phiếu sửa chữa", "nhận máy", "tạo việc online", "tạo việc thi công"
+const NATURAL_CMD = [
+  [/^(tao (phieu )?(sua chua|sua may|phieu sua|phieu sc)|tao sc|nhan may( sua)?|nhan may moi)$/, 'sc'],
+  [/^(tao (viec|job|phieu) online|tao ol)$/, 'ol'],
+  [/^(tao (viec|job|cong viec)( thi cong)?|tao thi cong|tao tc)$/, 'tc'],
+];
 export function splitCmd(text) {
   const t = String(text || '').trim();
+  const nl0 = t.indexOf('\n');
+  const head = fold(nl0 < 0 ? t : t.slice(0, nl0)).replace(/^\//, '').replace(/[.!:]+$/, '').replace(/\s+/g, ' ');
+  for (const [re, kind] of NATURAL_CMD) if (re.test(head)) return { kind, body: nl0 < 0 ? '' : t.slice(nl0 + 1).trim() };
   if (!CMD_RE.test(t)) return null;
   const rest = t.replace(CMD_RE, '');
   const nl = rest.indexOf('\n');

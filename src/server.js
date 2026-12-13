@@ -160,7 +160,7 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
   // nhomnhac: đặt nhóm này làm nơi bot nhắc việc chưa cập nhật; chuacapnhat: xem ngay danh sách.
   async function groupCmd(text, ctx, msg) {
     const t = fold(text);
-    if (/^\/?(chua cap nhat|chuacapnhat|ccn)$/.test(t)) {
+    if (/^\/?((viec |cac viec )?(chua cap nhat|lau chua cap nhat)|chuacapnhat|ccn)$/.test(t.replace(/[?.!]+$/, ''))) {
       const h = stale?.staleHours ?? 8;
       return staleReport(ctx.state, ctx.now, h) || `👍 Mọi việc đều đã được cập nhật trong ${h} tiếng qua.`;
     }

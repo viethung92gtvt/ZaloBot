@@ -2,6 +2,10 @@
 
 Máy chủ nhỏ (Node.js, không cần thư viện ngoài) nhận tin nhắn từ Zalo Bot qua Webhook, đọc dữ liệu LTHNShop bằng một tài khoản nhân viên riêng, rồi trả lời.
 
+## Gõ tự nhiên
+
+Không cần dấu "/" hay tên lệnh, có dấu hoặc không dấu đều được: `sửa chữa`, `thi công`, `online` (= tongquan …), `tổng quan`, `việc của tôi`, `việc của Đạt`, `hôm nay`, `nhân viên`, `nhắc việc`, `chưa cập nhật`, `tồn kho <tên>`, `khách <tên>`, `xem phiếu SC0016`, `tạo phiếu sửa chữa` / `nhận máy`, `tạo việc online`, `tạo việc`, `hướng dẫn`.
+
 ## Bot làm được gì (giai đoạn 1, chỉ đọc)
 
 | Lệnh | Kết quả |
