@@ -75,8 +75,7 @@ test('chủ tiệm: mục lâu chưa cập nhật gồm việc của tất cả 
   const { reminderFor } = await import('../src/commands.js');
   const boss = state.employees[0];
   const text = reminderFor(state, boss, now, 8);
-  assert.match(text, /🕗 Các việc lâu chưa cập nhật tình hình \(quá 8 tiếng\) — tất cả nhân viên \(2\):\n• DV0071 Lắp mạng — Đang làm · Đạt · 3 ngày/);
-  assert.match(text, /SC0030 Dell 7490 — Đang sửa · Đạt · 21 tiếng/);
+  assert.match(text, /🕗 Các việc lâu chưa cập nhật tình hình \(quá 8 tiếng\) — tất cả nhân viên \(2\):\n\nDV0071 · Khách lẻ\n🔧 Lắp mạng\n↳ 10:00 06\/12\n\nSC0030 · Anh Nam\n🔧 Dell 7490\n↳ 17:00 08\/12: chờ màn\n\nCập nhật:/);
 });
 
 test('khởi động lại giữa khung giờ thì không gửi lặp', async () => {

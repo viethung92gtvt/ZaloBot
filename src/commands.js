@@ -287,12 +287,19 @@ export function reminderFor(state, me, now = new Date(), staleHours = 8) {
   if (stale.length) {
     out.push(`\n🕗 Các việc lâu chưa cập nhật tình hình (quá ${staleHours} tiếng)${everyone ? ' — tất cả nhân viên' : ''} (${stale.length}):`);
     for (const { k, x, u, t } of stale) {
+      if (everyone) {
+        // Chủ tiệm: ngắn gọn — mã, khách, công việc, lần cập nhật gần nhất; mỗi việc cách 1 dòng
+        const c = ix.cust.get(x.customer);
+        const work = k === 'r' ? [x.device, x.issue].filter(Boolean).join(' — ') : (x.name || x.type || '');
+        out.push(`\n${x.id} · ${cut(c?.name || x.customer || 'Khách lẻ', 30)}\n🔧 ${cut(work, 60)}\n↳ ${fmtTime(u.at)}${u.note ? ': ' + cut(u.note, 60) : ''}`);
+        continue;
+      }
       const h = Math.floor((now.getTime() - t) / 3600e3);
       const ago = h >= 48 ? `${Math.floor(h / 24)} ngày` : `${h} tiếng`;
       out.push(`• ${x.id} ${cut(k === 'r' ? (x.device || x.issue || '') : (x.name || x.type || ''), 32)} — ${x.status}${everyone ? ' · ' + (x.assignee ? shortName(ix, x.assignee) : 'chưa giao') : ''} · ${ago} chưa cập nhật` +
         (u.note ? `\n  ↳ lần cuối ${fmtTime(u.at)}: ${cut(u.note, 50)}` : `\n  ↳ lần cuối ${fmtTime(u.at)}`));
     }
-    out.push('Cập nhật: capnhat <mã> <nội dung>');
+    out.push(`${everyone ? '\n' : ''}Cập nhật: capnhat <mã> <nội dung>`);
   }
 
   if (MANAGER_ROLES.has(me.role)) {
