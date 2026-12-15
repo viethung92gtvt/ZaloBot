@@ -41,16 +41,39 @@ export function cleanText(text, names = BOT_NAMES) {
 
 // Chỉ nhận lệnh gửi riêng do LTHNShop ký. Không dùng nhóm làm nơi nhận dự phòng.
 const hrPublicKey = crypto.createPublicKey({key:Buffer.from('MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEU76OJS9rTmp9GJ/oQLOIDzme7YsFIuR63AF2hn/LAqAEYqfB2wrb2/7X0xxKp+fyVjfBanX/YMGS4iF0GxVE8A==','base64'),format:'der',type:'spki'});
+const ctvCodes = new Map();
 const hrNonces = new Map();
 export async function deliverPrivateHR(raw, signature, bot, users, groupId, now=Date.now()) {
   if (!crypto.verify('sha256',Buffer.from(raw),{key:hrPublicKey,dsaEncoding:'ieee-p1363'},Buffer.from(signature||'','base64'))) throw Error('signature');
   const {issued,nonce,action,employees,document,job}=JSON.parse(raw);
-  if (!Number.isSafeInteger(issued)||Math.abs(issued-now)>90000||!nonce||!['check','publish','test','assignment'].includes(action)||
+  if (!Number.isSafeInteger(issued)||Math.abs(issued-now)>90000||!nonce||!['check','publish','test','assignment','ctv'].includes(action)||
       !Array.isArray(employees)||employees.length>500||hrNonces.has(nonce)) throw Error('invalid');
   if(action==='assignment' && (!['repairs','jobs','online-jobs'].includes(job?.module) ||
       !job.id || typeof job.summary!=='string' || !job.summary || job.summary.length>1500)) throw Error('invalid');
   for(const [key,until] of hrNonces) if(until<now) hrNonces.delete(key);
   hrNonces.set(nonce,issued+90000);
+  if(action==='ctv'){
+    const {code,messages=[],staff=[],text}=JSON.parse(raw);
+    if(code){
+      const saved=ctvCodes.get(code);
+      ctvCodes.delete(code);
+      return {nonce,chat:saved&&saved.until>now?saved.chat:null};
+    }
+    const notices=messages.slice(0,20).map(m=>({...m,path:'ctv'}));
+    for(const id of new Set(staff)){
+      const matches=[...users].filter(([chat,n])=>n===id&&String(chat)!==String(groupId||''));
+      if(matches.length===1)notices.push({chat:matches[0][0],text,path:'ctv-admin'});
+    }
+    const result=[];
+    for(const item of notices){
+      if(!item.chat||String(item.chat)===String(groupId||''))continue;
+      try{
+        await bot.sendText(item.chat,'LaptopHN · Cộng tác viên\n'+item.text+'\nhttps://laptophn.vn/'+item.path);
+        result.push(true);
+      }catch{result.push(false)}
+    }
+    return {nonce,result};
+  }
   const result=[],seen=new Set();
   for (const {id,name} of employees) {
     if(!id||seen.has(id))continue;
@@ -224,6 +247,14 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
     const zaloId = msg.from?.id;
     const chatId = msg.chat?.id;
     if (!zaloId || !chatId || msg.from?.is_bot) return;
+    if(/^\/?ctv$/i.test(msg.text.trim())){
+      if(String(chatId)!==String(zaloId)&&msg.chat?.chat_type!=='PRIVATE')return;
+      for(const [key,v] of ctvCodes)if(v.until<Date.now()||v.chat===chatId)ctvCodes.delete(key);
+      const code=crypto.randomBytes(8).toString('hex');
+      ctvCodes.set(code,{chat:chatId,until:Date.now()+600000});
+      await bot.sendText(chatId,'Mã liên kết CTV (10 phút): '+code+'\nChỉ nhập tại LTHNShop → Cộng tác viên → Tài khoản. Không chia sẻ mã này.');
+      return;
+    }
     const nv = users.get(zaloId);
     let reply;
     try {
