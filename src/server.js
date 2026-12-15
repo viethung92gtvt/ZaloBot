@@ -39,6 +39,35 @@ export function cleanText(text, names = BOT_NAMES) {
   return t;
 }
 
+// Chỉ nhận lệnh gửi riêng do LTHNShop ký. Không dùng nhóm làm nơi nhận dự phòng.
+const hrPublicKey = crypto.createPublicKey({key:Buffer.from('MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEU76OJS9rTmp9GJ/oQLOIDzme7YsFIuR63AF2hn/LAqAEYqfB2wrb2/7X0xxKp+fyVjfBanX/YMGS4iF0GxVE8A==','base64'),format:'der',type:'spki'});
+const hrNonces = new Map();
+export async function deliverPrivateHR(raw, signature, bot, users, groupId, now=Date.now()) {
+  if (!crypto.verify('sha256',Buffer.from(raw),{key:hrPublicKey,dsaEncoding:'ieee-p1363'},Buffer.from(signature||'','base64'))) throw Error('signature');
+  const {issued,nonce,action,employees,document}=JSON.parse(raw);
+  if (!Number.isSafeInteger(issued)||Math.abs(issued-now)>90000||!nonce||!['check','publish','test'].includes(action)||
+      !Array.isArray(employees)||employees.length>500||hrNonces.has(nonce)) throw Error('invalid');
+  for(const [key,until] of hrNonces) if(until<now) hrNonces.delete(key);
+  hrNonces.set(nonce,issued+90000);
+  const result=[],seen=new Set();
+  for (const {id,name} of employees) {
+    if(!id||seen.has(id))continue;
+    seen.add(id);
+    const matches=[...users].filter(([z,n])=>n===id&&z&&String(z)!==String(groupId||''));
+    let status=matches.length>1?'ambiguous':matches.length?'linked':'unlinked';
+    if(status==='linked'&&action!=='check'){
+      const chat=matches[0][0];
+      const text=action==='test'?'Xin chào '+name+'! Đây là tin thử kết nối Zalo Bot cá nhân của LTHNShop.':
+        '📄 LTHNShop · Văn bản nhân sự\nXin chào '+name+'!\nBạn có văn bản mới ('+document.id+').'+
+        (document.title?'\n'+document.title:'')+'\nĐăng nhập để xem tại https://lthnshop.viethung92gtvt.chatgpt.site/#hr-documents';
+      if (users.get(chat)!==id) status='unlinked';
+      else try {await bot.sendText(chat,text);status='accepted';}catch{status='error';}
+    }
+    result.push({id,status});
+  }
+  return {nonce,result};
+}
+
 export function createApp({ bot, lthn, secret, users, reminder = null, linking = null, stale = null, log = console, now = () => new Date(),
   jobRoles = new Set(['Quản lý', 'Tổng quản', 'Chủ tiệm']) }) {
   // Tạo job: /taojob [suachua|online] → xem trước → OK để tạo. Bản nháp giữ 15 phút cho từng người.
@@ -220,6 +249,19 @@ export function createApp({ bot, lthn, secret, users, reminder = null, linking =
   }
 
   const server = http.createServer((req, res) => {
+    if(req.method==='POST'&&req.url==='/lthn/hr-private'){
+      res.setHeader('Cache-Control','no-store');
+      if(!req.headers['x-lthn-signature']){res.writeHead(403);return res.end();}
+      let raw='';req.setEncoding('utf8');
+      req.on('data',chunk=>{raw+=chunk;if(raw.length>100000)req.destroy();});
+      req.on('end',async()=>{
+        try{
+          const out=await deliverPrivateHR(raw,req.headers['x-lthn-signature'],bot,users,stale?.group?.id);
+          res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(out));
+        }catch{res.writeHead(403);res.end();}
+      });
+      return;
+    }
     if (req.method === 'GET' && (req.url === '/' || req.url === '/health')) {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('LTHNShop Zalo Bot đang chạy');
