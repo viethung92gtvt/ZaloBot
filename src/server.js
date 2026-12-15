@@ -44,9 +44,11 @@ const hrPublicKey = crypto.createPublicKey({key:Buffer.from('MFkwEwYHKoZIzj0CAQY
 const hrNonces = new Map();
 export async function deliverPrivateHR(raw, signature, bot, users, groupId, now=Date.now()) {
   if (!crypto.verify('sha256',Buffer.from(raw),{key:hrPublicKey,dsaEncoding:'ieee-p1363'},Buffer.from(signature||'','base64'))) throw Error('signature');
-  const {issued,nonce,action,employees,document}=JSON.parse(raw);
-  if (!Number.isSafeInteger(issued)||Math.abs(issued-now)>90000||!nonce||!['check','publish','test'].includes(action)||
+  const {issued,nonce,action,employees,document,job}=JSON.parse(raw);
+  if (!Number.isSafeInteger(issued)||Math.abs(issued-now)>90000||!nonce||!['check','publish','test','assignment'].includes(action)||
       !Array.isArray(employees)||employees.length>500||hrNonces.has(nonce)) throw Error('invalid');
+  if(action==='assignment' && (!['repairs','jobs','online-jobs'].includes(job?.module) ||
+      !job.id || typeof job.summary!=='string' || !job.summary || job.summary.length>1500)) throw Error('invalid');
   for(const [key,until] of hrNonces) if(until<now) hrNonces.delete(key);
   hrNonces.set(nonce,issued+90000);
   const result=[],seen=new Set();
@@ -57,7 +59,10 @@ export async function deliverPrivateHR(raw, signature, bot, users, groupId, now=
     let status=matches.length>1?'ambiguous':matches.length?'linked':'unlinked';
     if(status==='linked'&&action!=='check'){
       const chat=matches[0][0];
-      const text=action==='test'?'Xin chào '+name+'! Đây là tin thử kết nối Zalo Bot cá nhân của LTHNShop.':
+      const text=action==='assignment'?
+        '📌 LTHNShop · Việc mới được giao\nXin chào '+name+'!\n'+job.summary+
+        '\nXem chi tiết: https://lthnshop.viethung92gtvt.chatgpt.site/#'+job.module+'='+encodeURIComponent(job.id):
+        action==='test'?'Xin chào '+name+'! Đây là tin thử kết nối Zalo Bot cá nhân của LTHNShop.':
         '📄 LTHNShop · Văn bản nhân sự\nXin chào '+name+'!\nBạn có văn bản mới ('+document.id+').'+
         (document.title?'\n'+document.title:'')+'\nĐăng nhập để xem tại https://lthnshop.viethung92gtvt.chatgpt.site/#hr-documents';
       if (users.get(chat)!==id) status='unlinked';
